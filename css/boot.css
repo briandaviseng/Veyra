@@ -1,0 +1,34 @@
+/* VEYRA — boot ledger & diagnostic panel. Loaded after style.css. */
+.boot-ledger{display:flex;flex-direction:column;gap:5px;margin-top:18px;text-align:left;font:500 11.5px/1.4 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+.bl-row{display:flex;align-items:center;gap:9px;padding:5px 10px;border-radius:8px;border:1px solid rgba(80,220,255,.12);background:rgba(8,14,32,.55);color:#93a7cc;transition:border-color .25s,color .25s,background .25s}
+.bl-row i{font-style:normal;width:14px;text-align:center;flex:none;font-size:12px}
+.bl-row span{flex:1;min-width:0}
+.bl-row em{font-style:normal;font-size:10.5px;color:#6f83a8;text-align:right;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bl-row.wait{opacity:.55}
+.bl-row.run{color:#38f2ff;border-color:rgba(56,242,255,.4);background:rgba(56,242,255,.07)}
+.bl-row.run i{animation:blspin 1.4s linear infinite;display:inline-block}
+@keyframes blspin{to{transform:rotate(360deg)}}
+.bl-row.ok{color:#4dff9e;border-color:rgba(77,255,158,.32)}
+.bl-row.ok em{color:rgba(77,255,158,.7)}
+.bl-row.fail{color:#ff8a8a;border-color:rgba(255,68,68,.45);background:rgba(60,10,16,.35)}
+.bl-row.fail em{color:#ff8a8a}
+.boot-note{margin-top:14px;font:500 12px/1.6 "Space Grotesk",system-ui,sans-serif;color:#ffc23d;background:rgba(255,194,61,.08);border:1px solid rgba(255,194,61,.3);border-radius:10px;padding:9px 13px}
+#fatal{overflow-y:auto;padding:24px 16px;align-items:flex-start}
+#fatal .fatal-card{width:min(560px,94vw);margin:auto;text-align:left;border-color:rgba(255,194,61,.35);background:linear-gradient(rgba(12,20,42,.98),rgba(12,20,42,.98)) padding-box,linear-gradient(140deg,#ffc23d,#ff3fd4,#8f5bff) border-box;border:1px solid transparent;box-shadow:0 24px 80px rgba(0,0,0,.75)}
+#fatal .fatal-ico{margin:0 0 12px;color:#ffc23d;filter:drop-shadow(0 0 16px rgba(255,194,61,.6))}
+#fatal h2{font:700 21px "Unbounded",system-ui,sans-serif;letter-spacing:.02em;margin-bottom:9px;color:#e9f6ff}
+#fatal #fatal-msg{font:400 13.5px/1.65 "Space Grotesk",system-ui,sans-serif;color:#93a7cc;margin-bottom:4px}
+#fatal-detail{margin-top:14px;max-height:190px;overflow:auto;padding:12px 14px;border-radius:11px;background:#050a16;border:1px solid rgba(80,220,255,.18);font:400 11px/1.65 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;color:#9fd8e8;white-space:pre-wrap;word-break:break-word;-webkit-user-select:text;user-select:text}
+#fatal-detail::-webkit-scrollbar{width:9px}
+#fatal-detail::-webkit-scrollbar-track{background:#0a1226;border-radius:8px}
+#fatal-detail::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#38f2ff,#8f5bff);border-radius:8px;border:2px solid #0a1226}
+.fatal-actions{display:flex;gap:9px;flex-wrap:wrap;margin-top:16px}
+.fatal-actions .btn{padding:11px 16px;font-size:11px}
+.fatal-hint{margin-top:14px;font:400 11.5px/1.6 "Space Grotesk",system-ui,sans-serif;color:#6f83a8;border-top:1px solid rgba(80,220,255,.12);padding-top:12px}
+@media (max-width:640px){
+  #fatal .fatal-card{padding:24px 20px}
+  .fatal-actions .btn{flex:1 1 46%;justify-content:center}
+  #fatal-detail{max-height:150px;font-size:10.5px}
+  .bl-row em{display:none}
+}
+@media (prefers-reduced-motion:reduce){.bl-row.run i{animation:none}}
