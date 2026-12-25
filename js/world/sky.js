@@ -6,7 +6,6 @@ import { clamp, lerp, smoothstep, TAU } from '../utils/math.js';
 
 const WHITE = new THREE.Color(0xffffff);
 
-// Keyframes: midnight, dawn, noon, dusk (t = 0, .25, .5, .75)
 const KEYS = [
   { zen: 0x070d24, hor: 0x101b3a, sun: 0x8fb4ff, fog: 0x0a1228, hs: 0x1b2c55, hg: 0x0c1420, si: 0.5 },
   { zen: 0x1d4d66, hor: 0xff8f5e, sun: 0xffc08a, fog: 0x8a6a72, hs: 0x7fa0b8, hg: 0x3a2f44, si: 1.6 },
@@ -59,7 +58,6 @@ export function buildSky(scene) {
   dome.renderOrder = -100; dome.frustumCulled = false;
   group.add(dome);
 
-  // Vayu — the banded gas giant, with a faint ring.
   const giantDir = new THREE.Vector3(0.45, 0.3, 0.85).normalize();
   const giant = new THREE.Mesh(
     new THREE.SphereGeometry(950, 48, 32),
@@ -90,14 +88,13 @@ export function buildSky(scene) {
   moon2.position.set(0.2, 0.6, -0.75).normalize().multiplyScalar(5800);
   group.add(moon1, moon2);
 
-  // Drifting clouds.
   const clouds = [];
   const cloudMat = new THREE.SpriteMaterial({ map: TEX.cloud, transparent: true, opacity: 0.32, depthWrite: false, fog: false });
   for (let i = 0; i < 12; i++) {
     const sp = new THREE.Sprite(cloudMat.clone());
     const a = (i / 12) * TAU;
-    sp.position.set(Math.cos(a) * (1400 + (i % 3) * 700), 520 + (i % 4) * 90, Math.sin(a) * (1400 + (i % 3) * 700));
-    const s = 700 + (i % 5) * 220;
+    sp.position.set(Math.cos(a) * (2800 + (i % 3) * 1400), 560 + (i % 4) * 110, Math.sin(a) * (2800 + (i % 3) * 1400));
+    const s = 1100 + (i % 5) * 320;
     sp.scale.set(s, s * 0.42, 1);
     sp.material.rotation = (i % 2 ? 1 : -1) * 0.06;
     group.add(sp); clouds.push(sp);
@@ -108,7 +105,7 @@ export function buildSky(scene) {
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -260; sun.shadow.camera.right = 260;
   sun.shadow.camera.top = 260; sun.shadow.camera.bottom = -260;
-  sun.shadow.camera.near = 50; sun.shadow.camera.far = 1400;
+  sun.shadow.camera.near = 50; sun.shadow.camera.far = 1600;
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.5;
   scene.add(sun); scene.add(sun.target);
@@ -117,12 +114,12 @@ export function buildSky(scene) {
   const amb = new THREE.AmbientLight(0x16204a, 0.2);
   scene.add(amb);
 
-  scene.fog = new THREE.FogExp2(0x9fd4cf, 0.00045);
+  scene.fog = new THREE.FogExp2(0x9fd4cf, 0.00028);
 
   const atmos = {
     night: 0, sunDir: new THREE.Vector3(0, 1, 0), lightDir: new THREE.Vector3(0, 1, 0),
     fogColor: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(),
-    sunCol: new THREE.Color(), fogDensity: 0.00045, exposure: 1.05
+    sunCol: new THREE.Color(), fogDensity: 0.00028, exposure: 1.05
   };
   const kA = { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color(), si: 1 };
   const moonDir = new THREE.Vector3();
@@ -157,7 +154,7 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.00042 + night * 0.0002;
+      atmos.fogDensity = 0.00026 + night * 0.00016;
       atmos.exposure = 1.1 - night * 0.25;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;
@@ -172,16 +169,15 @@ export function buildSky(scene) {
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
       hemi.intensity = lerp(0.7, 0.3, night);
       amb.intensity = lerp(0.15, 0.5, night);
-      // Shadow frustum follows the player, snapped to texel grid.
       const texel = 520 / sun.shadow.mapSize.x;
       const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
-      sun.position.set(fx + atmos.lightDir.x * 600, focus.y + atmos.lightDir.y * 600, fz + atmos.lightDir.z * 600);
+      sun.position.set(fx + atmos.lightDir.x * 700, focus.y + atmos.lightDir.y * 700, fz + atmos.lightDir.z * 700);
       sun.target.position.set(fx, focus.y, fz);
       group.position.copy(camera.position);
       for (let i = 0; i < clouds.length; i++) {
         const c = clouds[i];
-        c.position.x += dt * 2.2;
-        if (c.position.x > 3200) c.position.x = -3200;
+        c.position.x += dt * 2.6;
+        if (c.position.x > 6400) c.position.x = -6400;
         c.material.opacity = lerp(0.32, 0.1, night);
         c.material.color.copy(kA.hor).lerp(WHITE, 0.5);
       }
