@@ -1,4 +1,6 @@
-// Every surface in the world is textured — all maps are generated here on canvas.
+// Every surface is textured — all maps generated on canvas.
+// Palette modeled on the reference gameplay shot: green membranes with crimson
+// leading edges, red head/chest, mossy bark, true-green canopy, lily pads.
 import * as THREE from 'three';
 import { makeNoise2D, fbm } from './noise.js';
 import { mulberry32 } from './math.js';
@@ -25,21 +27,21 @@ export function buildTextures(renderer) {
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const v = 0.78 + fbm(n1, x * 0.05, y * 0.05, 3) * 0.16 + (hash(x, y) - 0.5) * 0.1;
       const i = (y * s + x) * 4;
-      img.data[i] = v * 235; img.data[i + 1] = v * 255; img.data[i + 2] = v * 240; img.data[i + 3] = 255;
+      img.data[i] = v * 240; img.data[i + 1] = v * 255; img.data[i + 2] = v * 235; img.data[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
   });
 
   TEX.bark = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#4a3b52'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#4a4a32'; ctx.fillRect(0, 0, s, s);
     for (let x = 0; x < s; x += 3) {
       const w = fbm(n2, x * 0.08, 0, 3);
-      ctx.fillStyle = `rgba(${20 + w * 20},${14 + w * 14},${26 + w * 22},0.55)`;
+      ctx.fillStyle = `rgba(${30 + w * 22},${34 + w * 24},${20 + w * 14},0.55)`;
       ctx.fillRect(x, 0, 2, s);
     }
-    for (let i = 0; i < 90; i++) {
-      ctx.fillStyle = `rgba(120,220,200,${0.05 + rng() * 0.1})`;
-      ctx.fillRect(rng() * s, rng() * s, 2, 6 + rng() * 18);
+    for (let i = 0; i < 130; i++) {
+      ctx.fillStyle = `rgba(${60 + rng() * 60},${140 + rng() * 70},${60 + rng() * 40},${0.06 + rng() * 0.12})`;
+      ctx.fillRect(rng() * s, rng() * s, 3, 6 + rng() * 22);
     }
   });
 
@@ -48,10 +50,10 @@ export function buildTextures(renderer) {
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const v = fbm(n3, x * 0.045, y * 0.045, 4) * 0.5 + 0.5;
       const i = (y * s + x) * 4;
-      img.data[i] = 18 + v * 40; img.data[i + 1] = 90 + v * 90; img.data[i + 2] = 70 + v * 70; img.data[i + 3] = 255;
+      img.data[i] = 26 + v * 52; img.data[i + 1] = 96 + v * 96; img.data[i + 2] = 34 + v * 44; img.data[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
-    ctx.strokeStyle = 'rgba(6,30,24,0.5)';
+    ctx.strokeStyle = 'rgba(8,34,12,0.5)';
     for (let i = 0; i < 40; i++) {
       ctx.beginPath(); ctx.moveTo(rng() * s, rng() * s);
       ctx.lineTo(rng() * s, rng() * s); ctx.lineWidth = 1; ctx.stroke();
@@ -63,7 +65,7 @@ export function buildTextures(renderer) {
     for (let f = 0; f < 6; f++) {
       const bx = s * 0.5 + (rng() - 0.5) * 60, ang = -Math.PI / 2 + (rng() - 0.5) * 1.5;
       const len = 120 + rng() * 100;
-      ctx.strokeStyle = `rgba(${30 + rng() * 40},${160 + rng() * 70},${110 + rng() * 60},0.95)`;
+      ctx.strokeStyle = `rgba(${40 + rng() * 40},${150 + rng() * 80},${50 + rng() * 40},0.95)`;
       ctx.lineWidth = 3;
       ctx.beginPath(); ctx.moveTo(bx, s);
       const ex = bx + Math.cos(ang) * len, ey = s + Math.sin(ang) * len;
@@ -78,11 +80,12 @@ export function buildTextures(renderer) {
     }
   }, { repeat: false });
 
+  // Green body skin with crimson/orange dorsal bands.
   TEX.skin = canvasTex(512, (ctx, s) => {
     const g = ctx.createLinearGradient(0, 0, 0, s);
-    g.addColorStop(0, '#0d5468'); g.addColorStop(0.45, '#1a8fa0'); g.addColorStop(1, '#cdeee6');
+    g.addColorStop(0, '#2f7a33'); g.addColorStop(0.45, '#4f9a3f'); g.addColorStop(1, '#d8e8c0');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(4,30,38,0.22)'; ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(10,40,14,0.24)'; ctx.lineWidth = 2;
     for (let y = 0; y < s; y += 14) {
       const off = (y / 14) % 2 ? 12 : 0;
       for (let x = -12; x < s + 12; x += 24) {
@@ -90,12 +93,33 @@ export function buildTextures(renderer) {
       }
     }
     for (let i = 0; i < 5; i++) {
-      const y = 30 + i * 42;
+      const y = 26 + i * 40;
       const gr = ctx.createLinearGradient(0, y, s, y + 60);
-      gr.addColorStop(0, 'rgba(255,63,212,0.55)'); gr.addColorStop(1, 'rgba(255,154,46,0.5)');
+      gr.addColorStop(0, 'rgba(192,57,43,0.6)'); gr.addColorStop(1, 'rgba(230,126,34,0.55)');
       ctx.fillStyle = gr;
       ctx.beginPath(); ctx.moveTo(0, y); ctx.quadraticCurveTo(s * 0.5, y + 46, s, y + 8);
       ctx.lineTo(s, y + 22); ctx.quadraticCurveTo(s * 0.5, y + 62, 0, y + 16); ctx.fill();
+    }
+    ctx.fillStyle = 'rgba(230,126,34,0.5)';
+    for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc(rng() * s, 60 + rng() * 200, 3 + rng() * 5, 0, 7); ctx.fill(); }
+  });
+
+  // Crimson head / chest map (reference ikran head).
+  TEX.skinHead = canvasTex(256, (ctx, s) => {
+    const g = ctx.createLinearGradient(0, 0, 0, s);
+    g.addColorStop(0, '#a83226'); g.addColorStop(0.6, '#c94f2a'); g.addColorStop(1, '#e8b06a');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = 'rgba(60,14,10,0.35)'; ctx.lineWidth = 2;
+    for (let y = 0; y < s; y += 10) {
+      const off = (y / 10) % 2 ? 8 : 0;
+      for (let x = -8; x < s + 8; x += 16) {
+        ctx.beginPath(); ctx.arc(x + off, y, 8, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
+      }
+    }
+    ctx.strokeStyle = 'rgba(230,126,34,0.7)'; ctx.lineWidth = 6;
+    for (let i = 0; i < 4; i++) {
+      ctx.beginPath(); ctx.moveTo(0, 30 + i * 52);
+      ctx.quadraticCurveTo(s * 0.5, 50 + i * 52, s, 26 + i * 52); ctx.stroke();
     }
   });
 
@@ -108,17 +132,21 @@ export function buildTextures(renderer) {
     }
   });
 
+  // Green membrane, crimson leading edge, orange spots, dark finger veins.
   TEX.membrane = canvasTex(512, (ctx, s) => {
     const g = ctx.createLinearGradient(0, 0, s, 0);
-    g.addColorStop(0, '#0e6b7d'); g.addColorStop(0.75, '#1798ab'); g.addColorStop(1, '#35f0ff');
+    g.addColorStop(0, '#2f8f3a'); g.addColorStop(0.7, '#5fb843'); g.addColorStop(1, '#8fd94f');
     ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(4,40,50,0.6)'; ctx.lineWidth = 5;
+    const edge = ctx.createLinearGradient(0, 0, 0, s);
+    edge.addColorStop(0, 'rgba(192,57,43,0.85)'); edge.addColorStop(0.25, 'rgba(192,57,43,0.25)'); edge.addColorStop(0.5, 'rgba(192,57,43,0)');
+    ctx.fillStyle = edge; ctx.fillRect(0, 0, s, s);
+    ctx.strokeStyle = 'rgba(10,44,16,0.6)'; ctx.lineWidth = 5;
     for (let i = 0; i < 7; i++) {
       ctx.beginPath(); ctx.moveTo(0, s * 0.5);
       ctx.quadraticCurveTo(s * 0.5, s * (i / 6), s, s * (i / 6)); ctx.stroke();
     }
-    ctx.fillStyle = 'rgba(255,63,212,0.16)';
-    for (let i = 0; i < 26; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s, 8 + rng() * 22, 0, 7); ctx.fill(); }
+    ctx.fillStyle = 'rgba(230,126,34,0.4)';
+    for (let i = 0; i < 30; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s * 0.6, 6 + rng() * 16, 0, 7); ctx.fill(); }
   });
 
   TEX.memGlow = canvasTex(512, (ctx, s) => {
@@ -139,6 +167,8 @@ export function buildTextures(renderer) {
       ctx.beginPath(); ctx.moveTo(0, i * 38);
       ctx.quadraticCurveTo(s * 0.5, i * 38 + 26, s, i * 38); ctx.stroke();
     }
+    ctx.strokeStyle = 'rgba(192,57,43,0.55)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(0, 120); ctx.quadraticCurveTo(s * 0.5, 150, s, 116); ctx.stroke();
   });
   TEX.riderGlow = canvasTex(256, (ctx, s) => {
     ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
@@ -146,16 +176,38 @@ export function buildTextures(renderer) {
     for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s, 2.2, 0, 7); ctx.fill(); }
   });
 
+  // Gray spire rock with strata + moss speckle (reference floating mountains).
   TEX.rock = canvasTex(256, (ctx, s) => {
     const img = ctx.createImageData(s, s);
     for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
       const band = Math.sin(y * 0.11 + fbm(n1, x * 0.03, y * 0.03, 3) * 3) * 0.5 + 0.5;
       const v = 0.6 + band * 0.4 + (hash(x, y) - 0.5) * 0.14;
       const i = (y * s + x) * 4;
-      img.data[i] = 74 * v; img.data[i + 1] = 63 * v; img.data[i + 2] = 99 * v; img.data[i + 3] = 255;
+      img.data[i] = 106 * v; img.data[i + 1] = 111 * v; img.data[i + 2] = 120 * v; img.data[i + 3] = 255;
     }
     ctx.putImageData(img, 0, 0);
+    for (let i = 0; i < 70; i++) {
+      ctx.fillStyle = `rgba(70,140,70,${0.05 + rng() * 0.1})`;
+      ctx.fillRect(rng() * s, rng() * s * 0.4, 3, 4 + rng() * 10);
+    }
   });
+
+  // Lily pad with notch + veins (reference water surface).
+  TEX.lily = canvasTex(128, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    const c = s / 2;
+    const g = ctx.createRadialGradient(c, c, 4, c, c, c);
+    g.addColorStop(0, '#4f9a3f'); g.addColorStop(0.75, '#3a7a2e'); g.addColorStop(1, '#2a5c22');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.moveTo(c, c); ctx.arc(c, c, c - 3, 0.35, TAU - 0.05); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = 'rgba(20,50,16,0.6)'; ctx.lineWidth = 2;
+    for (let i = 0; i < 9; i++) {
+      const a = 0.5 + i * (TAU - 0.7) / 9;
+      ctx.beginPath(); ctx.moveTo(c, c); ctx.lineTo(c + Math.cos(a) * (c - 6), c + Math.sin(a) * (c - 6)); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(220,240,180,0.35)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(c, c, c - 5, 0.4, TAU - 0.1); ctx.stroke();
+  }, { repeat: false });
 
   TEX.metal = canvasTex(256, (ctx, s) => {
     ctx.fillStyle = '#6b7684'; ctx.fillRect(0, 0, s, s);
@@ -236,4 +288,5 @@ export function buildTextures(renderer) {
   for (const k of Object.keys(TEX)) TEX[k].anisotropy = aniso;
 }
 
+const TAU = Math.PI * 2;
 function hash(x, y) { const s = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453; return s - Math.floor(s); }
