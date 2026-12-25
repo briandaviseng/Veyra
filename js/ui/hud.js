@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { State, Bus } from '../state.js';
-import { WORLD, ARROWS } from '../config.js';
+import { WORLD, ARROWS, RING_COUNT } from '../config.js';
 import { clamp, wrapAngle, fmtTime } from '../utils/math.js';
 import { Sound } from '../audio.js';
 
@@ -140,7 +140,7 @@ export class HUD {
     const T = State.trial;
     this.el.trial.classList.toggle('on', T.active);
     if (d.state === 'start' || d.state === 'progress') {
-      this.el.trialCount.textContent = `${T.idx}/12`;
+      this.el.trialCount.textContent = `${T.idx}/${RING_COUNT}`;
       this.el.trialBest.textContent = State.bestTrial ? `best ${fmtTime(State.bestTrial)}` : '';
     }
     if (d.state === 'done' || d.state === 'reset') this.el.trial.classList.remove('on');
@@ -197,15 +197,14 @@ export class HUD {
 
   drawMinimap() {
     const ctx = this.mctx, size = this.minimap.width / this.dpr;
-    const p = this.gp.player, span = 1000;
+    const p = this.gp.player, span = 1700;
     const src = this.world.minimapCanvas;
-    const sScale = 256 / WORLD.size;
+    const sScale = src.width / WORLD.size;
     const sx = (p.pos.x + WORLD.half) * sScale - span / 2 * sScale;
     const sy = (WORLD.half - p.pos.z) * sScale - span / 2 * sScale;
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = '#060a18'; ctx.fillRect(0, 0, size, size);
     ctx.drawImage(src, sx, sy, span * sScale, span * sScale, 0, 0, size, size);
-    // Dots.
     const dot = (wx, wz, color, r) => {
       const [x, y] = this.worldToMap(wx, wz, p, span, size);
       if (x < -4 || x > size + 4 || y < -4 || y > size + 4) return;
@@ -214,7 +213,7 @@ export class HUD {
     };
     for (const t of this.world.spiritTrees) dot(t.pos.x, t.pos.z, '#38f2ff', 3);
     for (const e of this.gp.enemies.list) if (!e.dead) dot(e.pos.x, e.pos.z, '#ff4444', 2.4);
-    for (const s of this.world.flora.seeds.list) if (s.active && s.pos.distanceTo(p.pos) < 420) dot(s.pos.x, s.pos.z, 'rgba(125,252,255,0.7)', 1.4);
+    for (const s of this.world.flora.seeds.list) if (s.active && s.pos.distanceTo(p.pos) < 600) dot(s.pos.x, s.pos.z, 'rgba(125,252,255,0.7)', 1.4);
     if (State.objective) {
       const o = State.objective;
       const [x, y] = this.worldToMap(o.site.x, o.site.z, p, span, size);
@@ -223,12 +222,15 @@ export class HUD {
       ctx.beginPath(); ctx.arc(clamp(x, 6, size - 6), clamp(y, 6, size - 6), pulse, 0, 7); ctx.stroke();
     }
     if (State.trial.active) { const r = this.gp.rings[State.trial.idx]; dot(r.pos.x, r.pos.z, '#c9a8ff', 3); }
-    // Player + view cone.
+    ctx.save();
+    ctx.translate(size / 2, size / 2);
+    ctx.rotate(p.yaw + (this.gp.look ? this.gp.look.yaw : 0));
+    ctx.fillStyle = 'rgba(56,242,255,0.14)';
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 34, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5); ctx.fill();
+    ctx.restore();
     ctx.save();
     ctx.translate(size / 2, size / 2);
     ctx.rotate(p.yaw);
-    ctx.fillStyle = 'rgba(56,242,255,0.14)';
-    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 34, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5); ctx.fill();
     ctx.fillStyle = '#e9f6ff';
     ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 6); ctx.lineTo(-5, 6); ctx.fill();
     ctx.restore();
@@ -254,12 +256,12 @@ export class HUD {
       ctx.fillStyle = '#ff4444';
       ctx.beginPath(); ctx.arc(x, y, 3, 0, 7); ctx.fill();
     }
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < RING_COUNT; i++) {
       const r = this.gp.rings[i];
       const [x, y] = toPx(r.pos.x, r.pos.z);
       ctx.strokeStyle = State.trial.active && i === State.trial.idx ? '#ffc23d' : '#8f5bff';
       ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.arc(x, y, 3.4, 0, 7); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x, y, 3.2, 0, 7); ctx.stroke();
     }
     if (State.objective) {
       const [x, y] = toPx(State.objective.site.x, State.objective.site.z);
@@ -279,7 +281,6 @@ export class HUD {
     const m = State.mode;
     if (m !== 'playing' && m !== 'dying' && m !== 'paused') return;
     const gp = this.gp, p = gp.player;
-    // Bars every frame (GPU transforms).
     this.el.hp.style.transform = `scaleX(${clamp(State.hp / State.maxHp, 0, 1)})`;
     this.el.hp.parentElement.classList.toggle('low', State.hp < State.maxHp * 0.3);
     this.el.st.style.transform = `scaleX(${clamp(State.stamina / State.maxStamina, 0, 1)})`;
@@ -297,7 +298,6 @@ export class HUD {
     this.drawMinimap();
     if (this.bigmapOpen) this.drawBigmap();
 
-    // Lock box.
     if (gp.target && m === 'playing') {
       V.copy(gp.target.pos).project(gp.camera);
       if (V.z < 1) {
@@ -309,7 +309,6 @@ export class HUD {
       } else this.el.lockbox.classList.remove('on');
     } else this.el.lockbox.classList.remove('on');
 
-    // Popups projection.
     for (const rec of this.popups) {
       V.copy(rec.pos).project(gp.camera);
       if (V.z > 1) { rec.el.style.display = 'none'; continue; }
@@ -318,7 +317,6 @@ export class HUD {
       rec.el.style.top = `${(-V.y * 0.5 + 0.5) * innerHeight}px`;
     }
 
-    // Text at 10 Hz.
     this.textT -= dt;
     if (this.textT <= 0) {
       this.textT = 0.1;
@@ -343,7 +341,7 @@ export class HUD {
         this.el.objTree.classList.toggle('on', o.type === 'defend');
         if (o.type === 'defend') this.el.objTreeFill.style.transform = `scaleX(${o.treeHp / 100})`;
       } else {
-        this.el.objText.textContent = State.trial.active ? 'Sky Trial — chase the rings' : 'Free flight — the vale is quiet';
+        this.el.objText.textContent = State.trial.active ? 'Sky Trial — chase the rings' : 'Free flight — eight biomes, one sky';
         this.el.objDist.textContent = '';
         this.el.objTree.classList.remove('on');
       }
