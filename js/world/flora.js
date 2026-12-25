@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { WORLD, SITES } from '../config.js';
-import { heightAt, slopeAt, forestMask } from './terrain.js';
+import { WORLD, SITES, BIOMES, riverX } from '../config.js';
+import { heightAt, slopeAt, forestMask, biomeAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, TAU, clamp } from '../utils/math.js';
 import { Bus } from '../state.js';
@@ -8,6 +8,8 @@ import { Bus } from '../state.js';
 const dummy = new THREE.Object3D();
 const tmpC = new THREE.Color();
 const windU = { value: 0 };
+const TINTS = BIOMES.map(b => new THREE.Color(b.tint));
+const FERNS = BIOMES.map(b => new THREE.Color(b.fern));
 
 function swayMaterial(mat) {
   mat.onBeforeCompile = (s) => {
@@ -29,9 +31,9 @@ function scatter(rng, count, test) {
   let tries = 0;
   while (out.length < count && tries < count * 30) {
     tries++;
-    const x = randRange(rng, -1750, 1750), z = randRange(rng, -1750, 1750);
+    const x = randRange(rng, -3700, 3700), z = randRange(rng, -3700, 3700);
     const h = heightAt(x, z);
-    if (test(x, z, h)) out.push({ x, z, h });
+    if (test(x, z, h)) out.push({ x, z, h, b: biomeAt(x, z) });
   }
   return out;
 }
@@ -40,7 +42,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   const rng = mulberry32(4242);
   const group = new THREE.Group();
   scene.add(group);
-  const inst = []; // {mesh, cap}
+  const inst = [];
   const glowMats = [];
 
   function makeInstanced(geo, mat, items, place, colors) {
@@ -58,67 +60,113 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     inst.push({ mesh: m, cap: items.length });
     return m;
   }
+  const jitter = (c, amt) => c.offsetHSL(randRange(rng, -0.03, 0.03), randRange(rng, -0.08, 0.08), randRange(rng, -amt, amt));
 
-  // --- Kinara canopy trees ---
-  const treePts = scatter(rng, 2200, (x, z, h) => h > WORLD.waterY + 2 && h < 165 && slopeAt(x, z) < 0.55 && forestMask(x, z) > 0.15);
-  const trunkGeo = new THREE.CylinderGeometry(0.55, 1.4, 14, 7);
-  trunkGeo.translate(0, 7, 0);
+  // --- Canopy trees, biome-tinted & biome-thinned ---
+  const treePts = scatter(rng, 4200, (x, z, h) => {
+    if (h < WORLD.waterY + 2 || h > 210 || slopeAt(x, z) > 0.55) return false;
+    const b = biomeAt(x, z);
+    return forestMask(x, z) > BIOMES[b].trees;
+  });
+  const trunkGeo = new THREE.CylinderGeometry(0.55, 1.4, 14, 7); trunkGeo.translate(0, 7, 0);
   const trunkMat = new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 });
-  const canopyGeo = new THREE.IcosahedronGeometry(6.5, 1);
-  canopyGeo.scale(1, 0.72, 1);
-  const canopyMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.9, emissive: 0x0a3a30, emissiveIntensity: 0.15 });
+  const canopyGeo = new THREE.IcosahedronGeometry(6.5, 1); canopyGeo.scale(1, 0.72, 1);
+  const canopyMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.9, emissive: 0x0a3a20, emissiveIntensity: 0.15 });
   glowMats.push({ mat: canopyMat, day: 0.12, night: 0.5 });
-  const treeScale = treePts.map(() => randRange(rng, 0.7, 1.9));
+  const treeScale = treePts.map(() => randRange(rng, 0.7, 2.1));
   makeInstanced(trunkGeo, trunkMat, treePts, (d, p, i) => {
-    d.position.set(p.x, p.h - 0.5, p.z); d.rotation.set(0, rng() * TAU, 0);
-    d.scale.setScalar(treeScale[i]);
+    d.position.set(p.x, p.h - 0.5, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(treeScale[i]);
   });
   makeInstanced(canopyGeo, canopyMat, treePts, (d, p, i) => {
     d.position.set(p.x, p.h + 13 * treeScale[i], p.z); d.rotation.set(0, rng() * TAU, 0);
     d.scale.setScalar(treeScale[i] * randRange(rng, 0.9, 1.3));
-  }, (c) => c.setRGB(1, 1, 1).offsetHSL(randRange(rng, -0.05, 0.09), randRange(rng, -0.1, 0.15), randRange(rng, -0.08, 0.1)));
+  }, (c, p) => jitter(c.copy(TINTS[p.b]), 0.08));
   inst[0].mesh.castShadow = true; inst[1].mesh.castShadow = true;
-  await yieldFrame(); onProgress(0.35);
+  await yieldFrame(); onProgress(0.3);
 
-  // --- Spire palms near the river ---
-  const palmPts = scatter(rng, 500, (x, z, h) => {
-    const d = Math.abs(x - (240 * Math.sin(z * 0.0015) + 130 * Math.sin(z * 0.0006 + 2.1)));
-    return h > WORLD.waterY + 1 && h < 60 && d > 40 && d < 260;
+  // --- River & wetland palms ---
+  const palmPts = scatter(rng, 900, (x, z, h) => {
+    const d = Math.abs(x - riverX(z));
+    return h > WORLD.waterY + 0.5 && h < 70 && (d < 320 || biomeAt(x, z) === 6);
   });
-  const palmTrunk = new THREE.CylinderGeometry(0.22, 0.5, 18, 6);
-  palmTrunk.translate(0, 9, 0);
-  const frondGeo = new THREE.ConeGeometry(4.2, 5, 7);
-  frondGeo.translate(0, 2.5, 0);
-  const frondMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.85, emissive: 0x0a4a3a, emissiveIntensity: 0.2 });
+  const palmTrunk = new THREE.CylinderGeometry(0.22, 0.5, 18, 6); palmTrunk.translate(0, 9, 0);
+  const frondGeo = new THREE.ConeGeometry(4.2, 5, 7); frondGeo.translate(0, 2.5, 0);
+  const frondMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.85, emissive: 0x0a4a2a, emissiveIntensity: 0.2 });
   glowMats.push({ mat: frondMat, day: 0.15, night: 0.7 });
-  makeInstanced(palmTrunk, trunkMat, palmPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(randRange(rng, -0.08, 0.08), rng() * TAU, randRange(rng, -0.08, 0.08)); d.scale.setScalar(randRange(rng, 0.7, 1.4)); });
-  makeInstanced(frondGeo, frondMat, palmPts, (d, p) => { d.position.set(p.x, p.h + 16, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.set(randRange(rng, 0.8, 1.5), randRange(rng, 0.6, 1), randRange(rng, 0.8, 1.5)); });
-  await yieldFrame(); onProgress(0.5);
+  makeInstanced(palmTrunk, trunkMat, palmPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(randRange(rng, -0.08, 0.08), rng() * TAU, randRange(rng, -0.08, 0.08)); d.scale.setScalar(randRange(rng, 0.7, 1.5)); });
+  makeInstanced(frondGeo, frondMat, palmPts, (d, p) => { d.position.set(p.x, p.h + 16, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.set(randRange(rng, 0.8, 1.5), randRange(rng, 0.6, 1), randRange(rng, 0.8, 1.5)); },
+    (c, p) => jitter(c.copy(TINTS[p.b]), 0.06));
+  await yieldFrame(); onProgress(0.45);
 
-  // --- Bioluminescent mushrooms ---
-  const shroomPts = scatter(rng, 700, (x, z, h) => h > WORLD.waterY + 1 && h < 140 && forestMask(x, z) > 0.05);
+  // --- Bioluminescent mushrooms (clouded / bloom / rainforest / wetland) ---
+  const shroomPts = scatter(rng, 1200, (x, z, h) => h > WORLD.waterY + 1 && h < 200 && BIOMES[biomeAt(x, z)].shroom && forestMask(x, z) > 0);
   const stemGeo = new THREE.CylinderGeometry(0.16, 0.3, 1.6, 6); stemGeo.translate(0, 0.8, 0);
   const capGeo = new THREE.SphereGeometry(0.9, 10, 8, 0, TAU, 0, Math.PI * 0.55); capGeo.translate(0, 1.5, 0);
   const stemMat = new THREE.MeshStandardMaterial({ color: 0x9ab8c8, roughness: 0.8 });
   const capMat = new THREE.MeshStandardMaterial({ color: 0x3a1a4a, emissive: 0xff3fd4, emissiveIntensity: 0.35, roughness: 0.5 });
   glowMats.push({ mat: capMat, day: 0.35, night: 2.4 });
-  makeInstanced(stemGeo, stemMat, shroomPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 2.6)); });
-  makeInstanced(capGeo, capMat, shroomPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 2.6)); },
-    (c) => c.setHSL(rng() < 0.5 ? 0.85 : 0.5, 0.9, 0.6));
-  await yieldFrame(); onProgress(0.65);
+  makeInstanced(stemGeo, stemMat, shroomPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 2.8)); });
+  makeInstanced(capGeo, capMat, shroomPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 2.8)); },
+    (c, p) => c.setHSL(p.b === 7 ? 0.9 : rng() < 0.5 ? 0.85 : 0.5, 0.9, 0.6));
+  await yieldFrame(); onProgress(0.58);
 
-  // --- Ferns (wind-swayed cutouts) ---
-  const fernPts = scatter(rng, 7000, (x, z, h) => h > WORLD.waterY + 1 && h < 150 && slopeAt(x, z) < 0.6 && forestMask(x, z) > -0.1);
-  const fernGeo = new THREE.PlaneGeometry(2.6, 2.6);
-  fernGeo.translate(0, 1.3, 0);
+  // --- Ferns / grass / reeds, tinted per biome ---
+  const fernPts = scatter(rng, 12000, (x, z, h) => {
+    if (h < WORLD.waterY - 0.5 || h > 230 || slopeAt(x, z) > 0.6) return false;
+    const b = biomeAt(x, z);
+    if (b === 5) return rng() < 0.12;
+    if (b === 4) return rng() < 0.25;
+    if (b === 6) return h < WORLD.waterY + 3; // reeds on the shore
+    return forestMask(x, z) > -0.15;
+  });
+  const fernGeo = new THREE.PlaneGeometry(2.6, 2.6); fernGeo.translate(0, 1.3, 0);
   const fernGeo2 = fernGeo.clone(); fernGeo2.rotateY(Math.PI / 2);
   const merged = mergeGeos([fernGeo, fernGeo2]);
-  const fernMat = swayMaterial(new THREE.MeshStandardMaterial({ map: TEX.fern, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, emissive: 0x0a3a2a, emissiveIntensity: 0.1 }));
+  const fernMat = swayMaterial(new THREE.MeshStandardMaterial({ map: TEX.fern, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.9, emissive: 0x0a3a1a, emissiveIntensity: 0.1 }));
   glowMats.push({ mat: fernMat, day: 0.08, night: 0.45 });
-  makeInstanced(merged, fernMat, fernPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.6, 2)); });
+  makeInstanced(merged, fernMat, fernPts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.6, p.b === 6 ? 2.6 : 2)); },
+    (c, p) => jitter(c.copy(FERNS[p.b]), 0.07));
+  await yieldFrame(); onProgress(0.7);
+
+  // --- Lily pads + lotus buds on the wetlands & river ---
+  const lilyPts = scatter(rng, 700, (x, z, h) => {
+    if (h > WORLD.waterY - 0.6 || h < WORLD.waterY - 9) return false;
+    return biomeAt(x, z) === 6 || Math.abs(x - riverX(z)) < 200;
+  });
+  const lilyGeo = new THREE.CircleGeometry(1.7, 14); lilyGeo.rotateX(-Math.PI / 2);
+  const lilyMat = new THREE.MeshStandardMaterial({ map: TEX.lily, alphaTest: 0.35, side: THREE.DoubleSide, roughness: 0.8 });
+  makeInstanced(lilyGeo, lilyMat, lilyPts, (d, p) => {
+    d.position.set(p.x, WORLD.waterY + 0.16, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 2.3));
+  });
+  const lotusPts = lilyPts.filter((_, i) => i % 5 === 0);
+  const lotusGeo = new THREE.ConeGeometry(0.4, 0.7, 6); lotusGeo.translate(0, 0.4, 0);
+  const lotusMat = new THREE.MeshStandardMaterial({ color: 0xd98fb8, emissive: 0xff3fd4, emissiveIntensity: 0.3, roughness: 0.6 });
+  glowMats.push({ mat: lotusMat, day: 0.25, night: 1.6 });
+  makeInstanced(lotusGeo, lotusMat, lotusPts, (d, p) => { d.position.set(p.x, WORLD.waterY + 0.2, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.8, 1.6)); });
+
+  // --- Boulders in the canyons / spires / banks ---
+  const rockPts = scatter(rng, 500, (x, z, h) => {
+    const b = biomeAt(x, z);
+    return h > WORLD.waterY && (b === 4 || b === 5 || slopeAt(x, z) > 0.5);
+  });
+  const rockGeo = new THREE.IcosahedronGeometry(1, 1);
+  const rockMat = new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 0.95, flatShading: true });
+  makeInstanced(rockGeo, rockMat, rockPts, (d, p) => {
+    const s = randRange(rng, 1.2, 6);
+    d.position.set(p.x, p.h + s * 0.25, p.z); d.rotation.set(rng() * TAU, rng() * TAU, rng() * TAU); d.scale.set(s, s * randRange(rng, 0.6, 1), s);
+  });
+  inst[inst.length - 1].mesh.castShadow = true;
+
+  // --- Frost pines on the ashen spires ---
+  const pinePts = scatter(rng, 420, (x, z, h) => biomeAt(x, z) === 5 && h > 150 && h < 330 && slopeAt(x, z) < 0.5);
+  const pineGeo = new THREE.ConeGeometry(2.6, 9, 7); pineGeo.translate(0, 6, 0);
+  const pineMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, color: 0x9fb8c8, roughness: 0.9 });
+  makeInstanced(trunkGeo, trunkMat, pinePts, (d, p) => { d.position.set(p.x, p.h - 1, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.35, 0.6)); });
+  makeInstanced(pineGeo, pineMat, pinePts, (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.7, 1.5)); },
+    (c) => jitter(c.setRGB(1, 1, 1), 0.06));
   await yieldFrame(); onProgress(0.8);
 
-  // --- Spirit trees (Aylora) ---
+  // --- Spirit trees (Aylora), one per great biome ---
   const spiritTrees = [];
   for (const site of SITES.trees) {
     const y = Math.max(heightAt(site.x, site.z), WORLD.waterY + 1);
@@ -142,8 +190,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
       g.add(blob);
     }
     const tendrilMat = new THREE.MeshStandardMaterial({ color: 0x2a4a5a, emissive: 0x9ff8ff, emissiveIntensity: 1.2, roughness: 0.6 });
-    const tendrilGeo = new THREE.CylinderGeometry(0.06, 0.16, 1, 4);
-    tendrilGeo.translate(0, -0.5, 0);
+    const tendrilGeo = new THREE.CylinderGeometry(0.06, 0.16, 1, 4); tendrilGeo.translate(0, -0.5, 0);
     const tendrils = new THREE.InstancedMesh(tendrilGeo, tendrilMat, 60);
     tendrils.frustumCulled = false;
     for (let i = 0; i < 60; i++) {
@@ -163,9 +210,9 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     spiritTrees.push({ pos: new THREE.Vector3(site.x, y, site.z), name: site.name, group: g, aura, tendrilMat, canopyMat: canopyMatT, hp: 100, dimT: 0 });
   }
   const colliders = spiritTrees.map(t => ({ pos: t.pos.clone().add(new THREE.Vector3(0, 25, 0)), r: 11 }));
-  await yieldFrame(); onProgress(0.9);
+  await yieldFrame(); onProgress(0.88);
 
-  // --- Atokirina spores + ground glow (GPU-drifting points) ---
+  // --- GPU-drifting spores & ground glow ---
   function glowPoints(count, place, size, drift) {
     const pos = new Float32Array(count * 3), seed = new Float32Array(count);
     for (let i = 0; i < count; i++) { const p = place(i); pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; seed[i] = rng() * 100; }
@@ -205,18 +252,18 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     group.add(pts);
     return { pts, uni, cap: count };
   }
-  const spores = glowPoints(700, () => {
-    const t = spiritTrees[(rng() * 4) | 0];
-    return { x: t.pos.x + randRange(rng, -120, 120), y: t.pos.y + randRange(rng, 5, 90), z: t.pos.z + randRange(rng, -120, 120) };
+  const spores = glowPoints(1000, () => {
+    const t = spiritTrees[(rng() * spiritTrees.length) | 0];
+    return { x: t.pos.x + randRange(rng, -160, 160), y: t.pos.y + randRange(rng, 5, 100), z: t.pos.z + randRange(rng, -160, 160) };
   }, 2.4, true);
-  const glowDots = glowPoints(1600, () => {
+  const glowDots = glowPoints(2400, () => {
     const p = fernPts[(rng() * fernPts.length) | 0] || { x: 0, h: 20, z: 0 };
     return { x: p.x + randRange(rng, -4, 4), y: p.h + 0.5, z: p.z + randRange(rng, -4, 4) };
   }, 1.1, false);
-  await yieldFrame(); onProgress(0.95);
+  await yieldFrame(); onProgress(0.94);
 
-  // --- Spirit seeds (collectibles) ---
-  const seedPts = scatter(rng, 46, (x, z, h) => h > WORLD.waterY - 2 && h < 120);
+  // --- Spirit seeds ---
+  const seedPts = scatter(rng, 72, (x, z, h) => h > WORLD.waterY - 2 && h < 200);
   const seedMesh = new THREE.InstancedMesh(
     new THREE.IcosahedronGeometry(0.55, 1),
     new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 2.4, 2.2) }),
@@ -224,22 +271,21 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   );
   seedMesh.frustumCulled = false;
   group.add(seedMesh);
-  const seeds = seedPts.map((p, i) => ({
+  const seeds = seedPts.map((p) => ({
     pos: new THREE.Vector3(p.x, Math.max(p.h, WORLD.waterY) + randRange(rng, 6, 26), p.z),
     base: null, active: true, respawn: 0, phase: rng() * TAU
   }));
   seeds.forEach(s => s.base = s.pos.clone());
 
-  // --- Stingbat flocks ---
-  const birdGeo = new THREE.ConeGeometry(0.5, 2.2, 4);
-  birdGeo.rotateX(Math.PI / 2);
-  const birds = new THREE.InstancedMesh(birdGeo, new THREE.MeshStandardMaterial({ color: 0x1a3a4a, roughness: 0.8 }), 28);
+  // --- Stingbat flocks around the spires ---
+  const birdGeo = new THREE.ConeGeometry(0.5, 2.2, 4); birdGeo.rotateX(Math.PI / 2);
+  const birds = new THREE.InstancedMesh(birdGeo, new THREE.MeshStandardMaterial({ color: 0x1a3a4a, roughness: 0.8 }), 36);
   birds.frustumCulled = false;
   group.add(birds);
   const birdData = [];
-  for (let i = 0; i < 28; i++) {
+  for (let i = 0; i < 36; i++) {
     const isl = SITES.islands[i % SITES.islands.length];
-    birdData.push({ cx: isl.x, cy: isl.y + 40 + (i % 5) * 8, cz: isl.z, r: isl.r + 40 + (i % 7) * 10, sp: 0.25 + (i % 4) * 0.05, ph: rng() * TAU });
+    birdData.push({ cx: isl.x, cy: isl.y + 40 + (i % 5) * 8, cz: isl.z, r: isl.r + 40 + (i % 7) * 12, sp: 0.25 + (i % 4) * 0.05, ph: rng() * TAU });
   }
 
   let elapsed = 0;
@@ -311,7 +357,6 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 }
 
 function mergeGeos(geos) {
-  // Minimal merge for identical-attribute plane geometries.
   let vCount = 0, iCount = 0;
   for (const g of geos) { vCount += g.attributes.position.count; iCount += g.index.count; }
   const pos = new Float32Array(vCount * 3), norm = new Float32Array(vCount * 3), uv = new Float32Array(vCount * 2);
