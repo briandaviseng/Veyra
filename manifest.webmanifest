@@ -1,0 +1,18 @@
+{
+  "name": "VEYRA — Skies of Lumara",
+  "short_name": "VEYRA",
+  "description": "Bond with a Veyra and defend a bioluminescent open world. A fully 3D dragon-riding flight game.",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#060a18",
+  "theme_color": "#060a18",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "maskable" }
+  ]
+}

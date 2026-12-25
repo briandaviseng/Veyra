@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>VEYRA — Skies of Lumara</title>
+<meta name="description" content="Bond with a Veyra, ride the bioluminescent skies of Lumara, and defend the living world with your bow. A fully 3D open-world flight game.">
+<meta name="theme-color" content="#060a18">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
+<link rel="apple-touch-icon" href="./icons/icon.svg" id="apple-icon">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./css/style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body data-mode="boot">
+
+<svg id="icons" xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-wing" viewBox="0 0 24 24"><path d="M2 18C6 6 14 3 22 4c-3 2-4 4-4.5 6.5C15 10 12 10.5 10 12c2 .5 3.5 1.5 4 3.5-3-.5-6 0-8 2.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 8c1.5 1 1.5 7 0 8M18.5 5.5c3 2.5 3 10.5 0 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l11-2v13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="6.5" cy="18" r="2.6" fill="currentColor"/><circle cx="17.5" cy="16" r="2.6" fill="currentColor"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M7 4.5l13 7.5-13 7.5z" fill="currentColor"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2V6zM9 4v14M15 6v14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+  <symbol id="i-seed" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+  <symbol id="i-bow" viewBox="0 0 24 24"><path d="M5 3c8 2 14 8 16 16M5 3l16 16M5 3c0 6 0 10 2 14M5 3c6 0 10 0 14 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><path d="M9 15l10-10m0 0h-5m5 0v5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2L4 14h6l-1 8 9-12h-6l1-8z" fill="currentColor"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 21C5 15 2 11 2 7.5 2 4.5 4.5 2 7.5 2c1.8 0 3.4 1 4.5 2.5C13.1 3 14.7 2 16.5 2 19.5 2 22 4.5 22 7.5c0 3.5-3 7.5-10 13.5z" fill="currentColor"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3M3 12h16a3 3 0 1 1-3 3M3 16h8a2.5 2.5 0 1 1-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10V7a4 4 0 0 1 8 0v3" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+  <symbol id="i-install" viewBox="0 0 24 24"><path d="M12 3v11m0 0l-4.5-4.5M12 14l4.5-4.5M4 17v3h16v-3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-restart" viewBox="0 0 24 24"><path d="M4 5v6h6M4.5 11a8 8 0 1 1 2 6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-target" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="2.2" fill="currentColor"/><path d="M12 1v4M12 19v4M1 12h4M19 12h4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+  <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c-4.5 0-7-3-7-6.5C5 11 8 9 9 5c2 1.5 3 3.5 3 5.5 1.5-1 2-2.5 2-4.5 3 2.5 5 6 5 9.5 0 3.5-2.5 6.5-7 6.5z" fill="currentColor"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l2.6 6.6L21 9.3l-5 4.6 1.5 6.8L12 17l-5.5 3.7L8 13.9 3 9.3l6.4-.7z" fill="currentColor"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M8 5l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 8h12a5 5 0 0 1 5 5.5c-.2 2.5-2 4.5-4 4.5-1.5 0-2.5-1-3.5-2h-7c-1 1-2 2-3.5 2-2 0-3.8-2-4-4.5A5 5 0 0 1 6 8z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 11v4M6 13h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="12" r="1.1" fill="currentColor"/><circle cx="18.5" cy="14" r="1.1" fill="currentColor"/></symbol>
+  <symbol id="i-touch" viewBox="0 0 24 24"><path d="M10 11V5a2 2 0 1 1 4 0v6l4.5 1.5c1 .4 1.6 1.4 1.4 2.5l-.8 4.5a2 2 0 0 1-2 1.5H12a3 3 0 0 1-2.2-1L5 14.5c-.8-.9-.6-2.2.4-2.8.8-.5 1.8-.4 2.5.2L10 13.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-mouse" viewBox="0 0 24 24"><rect x="7" y="2" width="10" height="20" rx="5" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M12 6v4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-arr-swift" viewBox="0 0 24 24"><path d="M4 20L18 6m0 0h-6m6 0v6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M4 20l2-5M4 20l5-2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-arr-burst" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" fill="currentColor"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l2.8 2.8M16.2 16.2L19 19M19 5l-2.8 2.8M7.8 16.2L5 19" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
+  <symbol id="i-arr-pierce" viewBox="0 0 24 24"><path d="M2 12h16m0 0l-5-5m5 5l-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 5v14M23 8v8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4C10 4 4 10 4 20c10 0 16-6 16-16zM4 20C8 14 12 10 18 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7z" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="12" cy="12" r="3" fill="currentColor"/></symbol>
+</svg>
+
+<canvas id="gl"></canvas>
+<div id="vignette"></div>
+<div id="vignette-dmg"></div>
+<div id="vignette-low"></div>
+<div id="surge-glow"></div>
+<div id="dmg-arc"></div>
+
+<div id="hud">
+  <div id="hud-tl">
+    <div class="bar-row"><svg class="bar-ico"><use href="#i-heart"/></svg><div class="bar hp"><div class="bar-fill" id="bar-hp-fill"></div></div><span class="bar-num" id="hp-num">100</span></div>
+    <div class="bar-row"><svg class="bar-ico"><use href="#i-wind"/></svg><div class="bar st"><div class="bar-fill" id="bar-st-fill"></div></div></div>
+    <div class="bar-row"><svg class="bar-ico"><use href="#i-wing"/></svg><div class="bar bond"><div class="bar-fill" id="bar-bond-fill"></div></div><span class="bond-tag" id="bond-tag">SURGE&nbsp;READY&nbsp;·&nbsp;R</span></div>
+  </div>
+
+  <div id="hud-tc">
+    <canvas id="compass" width="420" height="34"></canvas>
+    <div id="obj-chip"><svg class="obj-ico"><use href="#i-target"/></svg><span id="obj-text">Free flight</span><span id="obj-dist"></span><span id="obj-tree"><span id="obj-tree-fill"></span></span></div>
+  </div>
+
+  <div id="hud-tr">
+    <div class="chips">
+      <button class="chip" id="chip-mute" aria-label="Mute all sound"><svg><use href="#i-speaker" id="mute-use"/></svg></button>
+      <button class="chip" id="chip-music" aria-label="Toggle music"><svg><use href="#i-music"/></svg><span class="eq" id="music-eq"><i></i><i></i><i></i></span></button>
+      <button class="chip" id="chip-pause" aria-label="Pause"><svg><use href="#i-pause"/></svg></button>
+    </div>
+    <div class="score-block">
+      <div class="score-label">SPIRIT SCORE</div>
+      <div class="score-line"><span id="score-val">0</span><span id="combo-wrap"><svg><use href="#i-flame"/></svg><b id="combo-val">×2</b></span></div>
+      <div class="meta-line"><span class="lv-chip">LV <b id="level-val">1</b></span><span class="xp-bar"><span id="xp-fill"></span></span><span class="seed-chip"><svg><use href="#i-seed"/></svg><b id="seeds-val">0</b></span></div>
+    </div>
+  </div>
+
+  <div id="hud-bl">
+    <button id="minimap-btn" aria-label="Open world map"><canvas id="minimap" width="150" height="150"></canvas><span class="map-hint"><svg><use href="#i-map"/></svg>M</span></button>
+  </div>
+
+  <div id="hud-bc"><div id="speedo"><b id="speed-val">0</b> km/h&nbsp;&nbsp;·&nbsp;&nbsp;ALT <b id="alt-val">0</b> m</div></div>
+
+  <div id="hud-br">
+    <div id="touch-actions">
+      <button class="tbtn surge" id="btn-surge" aria-label="Spirit surge"><span id="surge-fill"></span><svg><use href="#i-wing"/></svg><em>SURGE</em></button>
+      <button class="tbtn boost" id="btn-boost" aria-label="Boost"><svg><use href="#i-wind"/></svg><em>BOOST</em></button>
+      <button class="tbtn fire" id="btn-fire" aria-label="Fire arrow"><svg><use href="#i-bow"/></svg><em>FIRE</em></button>
+    </div>
+    <div id="arrow-slots">
+      <button class="slot" data-arrow="swift"><svg><use href="#i-arr-swift"/></svg><span>Swift</span><kbd>1</kbd><i class="cd" id="cd-swift"></i></button>
+      <button class="slot" data-arrow="burst"><svg><use href="#i-arr-burst"/></svg><span>Burst</span><kbd>2</kbd><i class="cd" id="cd-burst"></i><i class="slot-lock"><svg><use href="#i-lock"/></svg>LV2</i></button>
+      <button class="slot" data-arrow="piercer"><svg><use href="#i-arr-pierce"/></svg><span>Pierce</span><kbd>3</kbd><i class="cd" id="cd-piercer"></i><i class="slot-lock"><svg><use href="#i-lock"/></svg>LV3</i></button>
+    </div>
+  </div>
+
+  <div id="reticle"><i class="r-dot"></i><i class="r-t t1"></i><i class="r-t t2"></i><i class="r-t t3"></i><i class="r-t t4"></i></div>
+  <div id="lockbox"><span id="lock-name">WASP</span><i class="lock-diamond"></i><span class="lock-bar"><span id="lock-hp"></span></span></div>
+  <div id="hitmark"><i></i><i></i></div>
+
+  <div id="trial-panel"><svg><use href="#i-star"/></svg><b>SKY TRIAL</b><span id="trial-count">1/12</span><span id="trial-time">0:00.0</span><span id="trial-best"></span></div>
+
+  <div id="toasts" aria-live="polite"></div>
+  <div id="popups"></div>
+  <div id="banner"><h2 id="banner-title"></h2><p id="banner-sub"></p></div>
+  <div id="fps-chip">60 FPS</div>
+
+  <div id="touch-layer">
+    <div id="joy-zone"><div id="joy-base"><div id="joy-knob"></div></div></div>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="load-inner">
+    <svg class="load-logo"><use href="#i-wing"/></svg>
+    <h1 class="grad-text load-title">VEYRA</h1>
+    <p class="load-sub">SKIES&nbsp;OF&nbsp;LUMARA</p>
+    <div class="load-bar"><div id="load-bar-fill"></div></div>
+    <div class="load-meta"><span id="load-step">Waking the world…</span><span id="load-pct">0%</span></div>
+    <p id="load-tip">Atokirina drift where the world dreams. Follow them to healing groves.</p>
+  </div>
+</div>
+
+<div id="menu">
+  <div class="aurora a1"></div><div class="aurora a2"></div>
+  <div class="menu-inner">
+    <div class="menu-left">
+      <p class="menu-kicker"><svg><use href="#i-wing"/></svg> AN OPEN-WORLD FLIGHT RITUAL</p>
+      <h1 class="grad-text menu-title">VEYRA</h1>
+      <p class="menu-sub">SKIES OF LUMARA</p>
+      <p class="menu-tag">Bond. Fly. Defend the living world.<br>Raiders strip the vale — your bow answers from the sky.</p>
+      <div class="menu-btns">
+        <button class="btn btn-primary btn-xl" id="btn-start"><svg><use href="#i-wing"/></svg>TAKE FLIGHT</button>
+        <div class="btn-row">
+          <button class="btn btn-ghost" id="btn-howto"><svg><use href="#i-keyboard"/></svg>How to fly</button>
+          <button class="btn btn-ghost" id="btn-settings"><svg><use href="#i-gear"/></svg>Settings</button>
+          <button class="btn btn-ghost" id="btn-music"><svg><use href="#i-music"/></svg>Music</button>
+        </div>
+      </div>
+    </div>
+    <div class="menu-right">
+      <div id="field-card">
+        <p class="field-kind" id="field-kind">FIELD NOTE · CREATURE</p>
+        <h3 id="field-name">Veyra</h3>
+        <p id="field-body">Four-winged sky hunter of Lumara. It chooses its rider once — the bond outlives every fall.</p>
+        <div class="field-stats" id="field-stats"><span>SPAN 15 m</span><span>TOP 118 km/h</span><span>BOND ∞</span></div>
+      </div>
+    </div>
+  </div>
+  <div class="menu-bottom">
+    <label class="mini-field">QUALITY<select id="menu-quality" class="select"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></label>
+    <label class="mini-field">DIFFICULTY<select id="menu-difficulty" class="select"><option value="calm">Calm</option><option value="standard">Standard</option><option value="fierce">Fierce</option></select></label>
+    <button class="btn btn-ghost btn-sm" id="btn-install" hidden><svg><use href="#i-install"/></svg>Install app</button>
+    <span id="install-hint" hidden>On iPhone: Share → Add to Home Screen</span>
+    <span class="menu-credit">PWA · offline-ready · original world inspired by bioluminescent alien jungles · music via Spotify</span>
+  </div>
+</div>
+
+<div class="sheet-wrap" id="pause">
+  <div class="sheet">
+    <header class="sheet-head"><h2><svg><use href="#i-pause"/></svg>PAUSED — THE SKY WAITS</h2><button class="chip" id="btn-resume-x" aria-label="Resume"><svg><use href="#i-close"/></svg></button></header>
+    <div class="tabs">
+      <button class="tab active" data-tab="flight"><svg><use href="#i-wing"/></svg>Flight</button>
+      <button class="tab" data-tab="world"><svg><use href="#i-leaf"/></svg>World</button>
+      <button class="tab" data-tab="audio"><svg><use href="#i-speaker"/></svg>Audio</button>
+      <button class="tab" data-tab="controls"><svg><use href="#i-gamepad"/></svg>Controls</button>
+    </div>
+    <div class="panes">
+      <div class="pane active" id="pane-flight">
+        <div class="field"><label>Mouse flight <small>pointer steers the Veyra</small></label><label class="toggle"><input type="checkbox" id="set-mouse"><i></i></label></div>
+        <div class="field"><label>Steering sensitivity</label><input type="range" class="range" id="set-sens" min="0.4" max="2" step="0.05"></div>
+        <div class="field"><label>Invert climb / dive</label><label class="toggle"><input type="checkbox" id="set-invert"><i></i></label></div>
+        <div class="field"><label>Aim assist</label><select class="select" id="set-assist"><option value="off">Off</option><option value="soft">Soft</option><option value="strong">Strong</option></select></div>
+        <div class="field"><label>Camera distance</label><input type="range" class="range" id="set-camdist" min="0.7" max="1.6" step="0.05"></div>
+        <div class="field"><label>Camera shake</label><label class="toggle"><input type="checkbox" id="set-shake"><i></i></label></div>
+        <div class="field"><label>Difficulty</label><select class="select" id="set-difficulty"><option value="calm">Calm</option><option value="standard">Standard</option><option value="fierce">Fierce</option></select></div>
+        <div class="field"><label>Show FPS</label><label class="toggle"><input type="checkbox" id="set-fps"><i></i></label></div>
+        <div class="field danger-zone"><label>Reset all progress <small>level, unlocks, records</small></label><button class="btn btn-danger btn-sm" id="btn-reset-progress">Reset</button></div>
+      </div>
+      <div class="pane" id="pane-world">
+        <div class="field"><label>Quality</label><select class="select" id="set-quality"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option><option value="ultra">Ultra</option></select></div>
+        <div class="field"><label>Day length <small>0 freezes time</small></label><input type="range" class="range" id="set-daylen" min="0" max="4" step="0.1"></div>
+        <div class="field"><label>Time of day <small>scrub the sky</small></label><input type="range" class="range" id="set-time" min="0" max="1" step="0.005"></div>
+        <p class="pane-note">Night wakes Lumara's bioluminescence — mushrooms, wings and rivers glow. The gas giant Vayu keeps watch either way.</p>
+      </div>
+      <div class="pane" id="pane-audio">
+        <div class="field"><label>Mute everything</label><label class="toggle"><input type="checkbox" id="set-muted"><i></i></label></div>
+        <div class="field"><label>Master volume</label><input type="range" class="range" id="set-vol-master" min="0" max="1" step="0.05"></div>
+        <div class="field"><label>Effects</label><input type="range" class="range" id="set-vol-sfx" min="0" max="1" step="0.05"></div>
+        <div class="field"><label>Jungle ambience</label><input type="range" class="range" id="set-vol-amb" min="0" max="1" step="0.05"></div>
+        <div class="field"><label>Start music with flight</label><label class="toggle"><input type="checkbox" id="set-musicauto"><i></i></label></div>
+        <button class="btn btn-ghost" id="btn-open-music"><svg><use href="#i-music"/></svg>Open Spotify panel</button>
+      </div>
+      <div class="pane" id="pane-controls">
+        <div class="ctl-grid">
+          <div><h4><svg><use href="#i-mouse"/></svg>Mouse</h4><p><kbd>Move</kbd> steer · <kbd>LMB</kbd>/<kbd>F</kbd> fire · <kbd>RMB</kbd> hold to aim</p></div>
+          <div><h4><svg><use href="#i-keyboard"/></svg>Keys</h4><p><kbd>W</kbd><kbd>S</kbd> climb / dive · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Shift</kbd>/<kbd>Space</kbd> boost · <kbd>R</kbd> surge / roar · <kbd>Q</kbd>/<kbd>1–3</kbd> arrows · <kbd>C</kbd> camera · <kbd>M</kbd> map · <kbd>Esc</kbd> pause</p></div>
+          <div><h4><svg><use href="#i-touch"/></svg>Touch</h4><p>Left stick steers · FIRE / BOOST / SURGE buttons · tap arrow slots · tap minimap for the world map</p></div>
+          <div><h4><svg><use href="#i-gamepad"/></svg>Gamepad</h4><p>Left stick steer · <kbd>RT</kbd> fire · <kbd>LT</kbd> aim · <kbd>A</kbd> boost · <kbd>X</kbd> arrow · <kbd>Y</kbd> surge · <kbd>Menu</kbd> pause</p></div>
+        </div>
+      </div>
+    </div>
+    <footer class="sheet-foot">
+      <button class="btn btn-primary" id="btn-resume"><svg><use href="#i-play"/></svg>RESUME</button>
+      <button class="btn btn-ghost" id="btn-restart"><svg><use href="#i-restart"/></svg>Restart flight</button>
+      <button class="btn btn-ghost" id="btn-menu"><svg><use href="#i-home"/></svg>Roost (menu)</button>
+    </footer>
+  </div>
+</div>
+
+<div class="sheet-wrap" id="howto">
+  <div class="sheet">
+    <header class="sheet-head"><h2><svg><use href="#i-wing"/></svg>HOW TO FLY</h2><button class="chip" id="btn-howto-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
+    <div class="howto-grid">
+      <div class="how-card"><h3><svg><use href="#i-wind"/></svg>STEER</h3><p>Move the mouse (or <kbd>W A S D</kbd>, or the left stick) to bank and pitch. Diving trades height for speed. <kbd>Shift</kbd> boosts while stamina lasts. Circle an Aylora spirit tree to heal.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-bow"/></svg>FIGHT</h3><p>Fire with <kbd>LMB</kbd> / <kbd>F</kbd> / FIRE. A gold diamond marks your locked target — arrows lead it for you. Hold <kbd>RMB</kbd> to aim precisely. <kbd>Q</kbd> swaps Swift, Burst and Piercer arrows as you level.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-wing"/></svg>BOND</h3><p>Kills and spirit seeds fill the bond meter. When it burns full, press <kbd>R</kbd> for <b>Spirit Surge</b>: double damage, endless stamina, golden wings. Not full? <kbd>R</kbd> roars and staggers nearby raiders.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-target"/></svg>DEFEND</h3><p>Follow the gold beacon: raze harvester drills, or shield an Aylora from wasp gunships. Chain kills for combo score. White rings along the river start a timed Sky Trial.</p></div>
+    </div>
+  </div>
+</div>
+
+<div id="death">
+  <div class="death-inner">
+    <p class="death-kicker">THE VAYU TURNS · THE WORLD REMEMBERS</p>
+    <h1 class="grad-text death-title">THE BOND ENDURES</h1>
+    <p class="death-sub">Every flight feeds the next.</p>
+    <div class="death-stats">
+      <div class="stat"><span>SPIRIT SCORE</span><b id="death-score">0</b></div>
+      <div class="stat"><span>BEST</span><b id="death-best">0</b></div>
+      <div class="stat"><span>RAIDERS DOWN</span><b id="death-kills">0</b></div>
+      <div class="stat"><span>SEEDS</span><b id="death-seeds">0</b></div>
+      <div class="stat"><span>BOND LEVEL</span><b id="death-level">1</b></div>
+      <div class="stat"><span>TRIAL BEST</span><b id="death-trial">—</b></div>
+    </div>
+    <div class="btn-row center">
+      <button class="btn btn-primary btn-xl" id="btn-again"><svg><use href="#i-restart"/></svg>RIDE AGAIN</button>
+      <button class="btn btn-ghost" id="btn-death-menu"><svg><use href="#i-home"/></svg>Roost</button>
+    </div>
+  </div>
+</div>
+
+<div id="music-panel">
+  <header><h3><svg><use href="#i-music"/></svg>MUSIC — SPOTIFY</h3><button class="chip" id="btn-music-close" aria-label="Close music panel"><svg><use href="#i-close"/></svg></button></header>
+  <div id="spotify-mount"></div>
+  <p id="spotify-status">Loading Spotify…</p>
+  <div class="music-presets">
+    <button class="btn btn-ghost btn-sm" data-uri="spotify:playlist:37i9dQZF1DWZeKCadgRdKQ">Deep Focus</button>
+    <button class="btn btn-ghost btn-sm" data-uri="spotify:playlist:37i9dQZF1DX4sWSpwq3LiO">Peaceful Piano</button>
+    <button class="btn btn-ghost btn-sm" data-uri="spotify:playlist:37i9dQZF1DWWQRwui0ExPn">lofi beats</button>
+  </div>
+  <div class="music-custom"><input type="text" id="music-custom" placeholder="Paste any Spotify playlist link…" spellcheck="false"><button class="btn btn-primary btn-sm" id="btn-music-load">Load</button></div>
+  <div class="music-foot"><button class="btn btn-ghost btn-sm" id="btn-music-play"><svg><use href="#i-play"/></svg>Play / Pause</button><a id="btn-music-open" href="https://open.spotify.com" target="_blank" rel="noopener">Open in Spotify ↗</a></div>
+  <p class="music-note">Full tracks play for Spotify Premium accounts (log in inside the player). Free accounts hear 30-second previews. Music needs a connection — the world itself flies offline.</p>
+</div>
+
+<div id="bigmap">
+  <header><h3><svg><use href="#i-map"/></svg>LUMARA — LIVING MAP</h3><button class="chip" id="btn-map-close" aria-label="Close map"><svg><use href="#i-close"/></svg></button></header>
+  <canvas id="bigmap-canvas" width="512" height="512"></canvas>
+  <div id="map-legend"><span><i style="background:#ffc23d"></i>Objective</span><span><i style="background:#38f2ff"></i>Aylora</span><span><i style="background:#ff4444"></i>Raiders</span><span><i style="background:#e9f6ff"></i>You</span><span><i style="background:#8f5bff"></i>Sky trial</span></div>
+</div>
+
+<div id="fatal" hidden>
+  <div class="fatal-card">
+    <svg class="fatal-ico"><use href="#i-wing"/></svg>
+    <h2>The sky tore</h2>
+    <p id="fatal-msg">Something interrupted the flight.</p>
+    <button class="btn btn-primary" id="btn-fatal-reload"><svg><use href="#i-restart"/></svg>Reload the world</button>
+  </div>
+</div>
+
+<noscript><div class="fatal-card" style="position:fixed;inset:20% 10% auto;z-index:200"><h2>JavaScript required</h2><p>VEYRA is a fully 3D world — please enable JavaScript.</p></div></noscript>
+
+<script>
+(function(){
+  var supportsIM = typeof HTMLScriptElement === 'undefined' || !HTMLScriptElement.supports || HTMLScriptElement.supports('importmap');
+  var gl2 = false; try { gl2 = !!document.createElement('canvas').getContext('webgl2'); } catch(e){}
+  function showFatal(msg){
+    document.getElementById('loading').style.display = 'none';
+    var f = document.getElementById('fatal'); f.hidden = false;
+    document.getElementById('fatal-msg').textContent = msg;
+    document.getElementById('btn-fatal-reload').onclick = function(){ location.reload(); };
+  }
+  if (!supportsIM || !gl2) {
+    showFatal(!gl2
+      ? 'This device or browser does not expose WebGL2, which the world needs to render. Try a current Chrome, Edge, Firefox or Safari.'
+      : 'This browser is too old for the world loader (import maps). Please update to a current Chrome, Edge, Firefox or Safari 16.4+.');
+    window.__veyraBlocked = true;
+  } else {
+    setTimeout(function(){
+      if (!window.__veyraBooted && !window.__veyraBlocked) {
+        showFatal('The world loader never started — a network filter may be blocking the Three.js CDN, or the browser blocked ES modules. Check your connection and reload.');
+      }
+    }, 30000);
+  }
+})();
+</script>
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>

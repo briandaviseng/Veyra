@@ -1,0 +1,14 @@
+{
+  "name": "veyra-skies-of-lumara",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "A fully 3D open-world dragon-riding PWA. No build step — static files served from GitHub Pages.",
+  "scripts": {
+    "icons": "node tools/generate-icons.mjs",
+    "start": "npx --yes serve . -l 8080"
+  },
+  "devDependencies": {
+    "sharp": "^0.33.4"
+  }
+}
