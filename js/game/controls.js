@@ -8,7 +8,9 @@ export class Controls {
     this.mx = 0; this.my = 0;
     this.fireHeld = false; this.aimHeld = false; this.boostHeld = false;
     this.touchX = 0; this.touchY = 0;
-    this.padX = 0; this.padY = 0; this.padFire = false; this.padAim = false; this.padBoost = false;
+    this.lookDX = 0; this.lookDY = 0;
+    this.padX = 0; this.padY = 0; this.lookX = 0; this.lookY = 0;
+    this.padFire = false; this.padAim = false; this.padBoost = false;
     this.padPrev = {};
     this.enabled = false;
     this.locked = false;
@@ -55,7 +57,7 @@ export class Controls {
       if (!this.locked && this.enabled && !this.touchMode) Bus.emit('lock-lost');
     });
 
-    // --- Touch joystick ---
+    // --- Left touch stick: steer ---
     const zone = document.getElementById('joy-zone');
     const base = document.getElementById('joy-base');
     const knob = document.getElementById('joy-knob');
@@ -87,6 +89,27 @@ export class Controls {
     zone.addEventListener('pointerup', joyEnd);
     zone.addEventListener('pointercancel', joyEnd);
 
+    // --- Right touch zone: free look / aim ---
+    const look = document.getElementById('look-zone');
+    let lookId = null, lx = 0, ly = 0;
+    look.addEventListener('pointerdown', (e) => {
+      if (lookId !== null) return;
+      lookId = e.pointerId;
+      look.setPointerCapture(e.pointerId);
+      lx = e.clientX; ly = e.clientY;
+      document.body.classList.add('touch');
+      this.touchMode = true;
+    });
+    look.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== lookId) return;
+      this.lookDX += e.clientX - lx;
+      this.lookDY += e.clientY - ly;
+      lx = e.clientX; ly = e.clientY;
+    });
+    const lookEnd = (e) => { if (e.pointerId === lookId) lookId = null; };
+    look.addEventListener('pointerup', lookEnd);
+    look.addEventListener('pointercancel', lookEnd);
+
     const bindHold = (id, set) => {
       const el = document.getElementById(id);
       el.addEventListener('pointerdown', (e) => { e.preventDefault(); el.setPointerCapture(e.pointerId); set(true); });
@@ -97,7 +120,7 @@ export class Controls {
     bindHold('btn-boost', (v) => this.boostHeld = v);
     document.getElementById('btn-surge').addEventListener('pointerdown', (e) => { e.preventDefault(); Bus.emit('act-surge'); });
 
-    addEventListener('gamepadconnected', () => { this.padConnected = true; Bus.emit('toast', { text: 'Gamepad linked — RT fires, A boosts', cls: 'info' }); });
+    addEventListener('gamepadconnected', () => { this.padConnected = true; Bus.emit('toast', { text: 'Gamepad linked — left stick flies, right stick looks & aims', cls: 'info' }); });
     addEventListener('gamepaddisconnected', () => { this.padConnected = false; });
   }
 
@@ -108,18 +131,20 @@ export class Controls {
   exitLock() { if (document.pointerLockElement) document.exitPointerLock(); }
   setEnabled(b) {
     this.enabled = b;
-    if (!b) { this.keys.clear(); this.fireHeld = this.boostHeld = this.aimHeld = false; this.mx = this.my = 0; }
+    if (!b) { this.keys.clear(); this.fireHeld = this.boostHeld = this.aimHeld = false; this.mx = this.my = 0; this.lookDX = this.lookDY = 0; }
   }
   consumeMouse() { const r = { mx: this.mx, my: this.my }; this.mx = this.my = 0; return r; }
+  consumeLook() { const r = { dx: this.lookDX, dy: this.lookDY }; this.lookDX = this.lookDY = 0; return r; }
 
   update(dt) {
-    // Gamepad poll.
-    this.padX = this.padY = 0; this.padFire = this.padAim = this.padBoost = false;
+    this.padX = this.padY = this.lookX = this.lookY = 0;
+    this.padFire = this.padAim = this.padBoost = false;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const gp of pads) {
       if (!gp) continue;
-      const dz = (v) => Math.abs(v) > 0.15 ? v : 0;
+      const dz = (v) => Math.abs(v) > 0.16 ? v : 0;
       this.padX = dz(gp.axes[0] || 0); this.padY = -dz(gp.axes[1] || 0);
+      this.lookX = dz(gp.axes[2] || 0); this.lookY = dz(gp.axes[3] || 0);
       this.padFire = gp.buttons[7] && gp.buttons[7].value > 0.3;
       this.padAim = gp.buttons[6] && gp.buttons[6].value > 0.3;
       this.padBoost = gp.buttons[0] && gp.buttons[0].pressed;
