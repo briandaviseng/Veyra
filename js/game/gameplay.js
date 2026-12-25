@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { WORLD, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX } from '../config.js';
+import { WORLD, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX, RING_COUNT } from '../config.js';
 import { State, Bus, addXP, setMode, saveGame, markSave, surgeDur } from '../state.js';
 import { heightAt } from '../world/terrain.js';
 import { Sound } from '../audio.js';
 import { clamp, damp, angleDamp, wrapAngle, lerp, smoothstep, fmtTime, TAU } from '../utils/math.js';
 
-const F = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3();
+const F = new THREE.Vector3(), FC = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
 const CAMQ = new THREE.Quaternion();
 const RING_IDLE = new THREE.Color(0.15, 0.7, 0.85);
@@ -14,47 +14,46 @@ const RING_DONE = new THREE.Color(0.3, 1.4, 0.6);
 
 export class Gameplay {
   constructor(deps) {
-    Object.assign(this, deps); // scene, camera, world, dragon, rider, enemies, arrows, fx, controls, hud
+    Object.assign(this, deps);
     this.player = {
-      pos: new THREE.Vector3(0, 170, -650), yaw: 0, pitch: 0, speed: 38,
+      pos: new THREE.Vector3(0, 220, -1500), yaw: 0, pitch: 0, speed: 40,
       vel: new THREE.Vector3(), bank: 0, dead: false,
       camQuat: CAMQ,
       panTo: (p) => { V3.copy(p).sub(this.player.pos).normalize(); return clamp(V3.dot(this.right), -1, 1) * 0.7; }
     };
     this.right = new THREE.Vector3(-1, 0, 0);
-    this.camPos = new THREE.Vector3(0, 180, -680);
+    this.look = { yaw: 0, pitch: 0, idle: 9 };
+    this.camPos = new THREE.Vector3(0, 232, -1524);
     this.camLook = new THREE.Vector3();
     this.fov = 62;
     this.cd = 0; this.invuln = 0; this.grazeCd = 0; this.roarCd = 0;
-    this.shake = 0; this.camMode = 0; this.camModes = [{ d: 16, h: 5 }, { d: 26, h: 8.5 }, { d: 12, h: 3.2 }];
+    this.shake = 0; this.camMode = 0; this.camModes = [{ d: 17, h: 5.2 }, { d: 28, h: 9 }, { d: 12.5, h: 3.4 }];
     this.target = null;
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.hitStop = 0; this.dyingT = 0; this.boundsWarnT = 0; this.healToastT = 0;
     this.menuAngle = 0;
     this.aiming = false; this.boosting = false;
 
-    // Objective beacon.
     this.beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(4, 4, 500, 12, 1, true),
+      new THREE.CylinderGeometry(4, 4, 560, 12, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xffc23d, transparent: true, opacity: 0.12, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending })
     );
     this.beacon.visible = false;
     this.scene.add(this.beacon);
 
-    // Sky trial rings along the river.
     this.rings = [];
-    const ringGeo = new THREE.TorusGeometry(10, 0.5, 10, 40);
-    this.ringMesh = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2) }), 12);
+    const ringGeo = new THREE.TorusGeometry(11, 0.55, 10, 40);
+    this.ringMesh = new THREE.InstancedMesh(ringGeo, new THREE.MeshBasicMaterial({ color: new THREE.Color(2, 2, 2) }), RING_COUNT);
     this.ringMesh.frustumCulled = false;
     this.scene.add(this.ringMesh);
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < 12; i++) {
-      const z = -1450 + i * 265;
-      const x = riverX(z) + Math.sin(i * 1.3) * 40;
-      const y = WORLD.waterY + 42 + (Math.sin(i * 0.9) * 0.5 + 0.5) * 55;
+    for (let i = 0; i < RING_COUNT; i++) {
+      const z = -3300 + i * (6600 / (RING_COUNT - 1));
+      const x = riverX(z) + Math.sin(i * 1.3) * 60;
+      const y = WORLD.waterY + 46 + (Math.sin(i * 0.9) * 0.5 + 0.5) * 60;
       this.rings.push({ pos: new THREE.Vector3(x, y, z), phase: i * 0.7 });
       dummy.position.set(x, y, z);
-      dummy.rotation.set(0, Math.atan2(riverX(z + 10) - riverX(z - 10), 20), 0);
+      dummy.rotation.set(0, Math.atan2(riverX(z + 12) - riverX(z - 12), 24), 0);
       dummy.updateMatrix();
       this.ringMesh.setMatrixAt(i, dummy.matrix);
       this.ringMesh.setColorAt(i, RING_IDLE);
@@ -80,6 +79,11 @@ export class Gameplay {
   forward(out) {
     const p = this.player;
     return out.set(Math.sin(p.yaw) * Math.cos(p.pitch), Math.sin(p.pitch), Math.cos(p.yaw) * Math.cos(p.pitch));
+  }
+  camForward(out) {
+    const p = this.player, L = this.look;
+    const y = p.yaw + L.yaw, pt = clamp(p.pitch + L.pitch, -1.25, 1.25);
+    return out.set(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt));
   }
 
   selectArrow(a) {
@@ -120,6 +124,7 @@ export class Gameplay {
     State.hp = State.maxHp; State.stamina = State.maxStamina; State.bond = 0; State.surge = 0;
     State.objective = null; State.trial = { active: false, idx: 0, t: 0, idle: 0 };
     this.player.dead = false; this.dyingT = 0;
+    this.look.yaw = 0; this.look.pitch = 0; this.look.idle = 9;
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.enemies.clearAll(); this.arrows.clear();
     this.invuln = 2;
@@ -129,10 +134,9 @@ export class Gameplay {
     this.controls.setEnabled(true);
     this.controls.requestLock();
     this.hud.renderSlots();
-    Bus.emit('toast', { text: 'The bond is formed. Defend Lumara.', cls: 'success' });
-    // Opportunistic ambient patrols.
-    this.enemies.spawn('wasp', -500, 300);
-    this.enemies.spawn('wasp', 600, -200);
+    Bus.emit('toast', { text: 'The bond is formed. Defend Lumara — right stick looks & aims.', cls: 'success' });
+    this.enemies.spawn('wasp', this.player.pos.x - 500, this.player.pos.z + 300);
+    this.enemies.spawn('wasp', this.player.pos.x + 600, this.player.pos.z + 200);
   }
 
   pause() {
@@ -192,9 +196,9 @@ export class Gameplay {
       const d = t.pos.distanceTo(this.player.pos);
       if (d < bd) { bd = d; best = t; }
     }
-    this.player.pos.set(best.pos.x, best.pos.y + 70, best.pos.z + 50);
+    this.player.pos.set(best.pos.x, best.pos.y + 80, best.pos.z + 60);
     this.player.yaw = Math.atan2(-best.pos.x, -best.pos.z);
-    this.player.pitch = 0; this.player.speed = 32; this.player.bank = 0;
+    this.player.pitch = 0; this.player.speed = 34; this.player.bank = 0;
     this.start();
     Bus.emit('toast', { text: `${best.name} breathes you back into the sky`, cls: 'success' });
   }
@@ -239,7 +243,7 @@ export class Gameplay {
       if (e.dead || e.retreat) continue;
       V2.copy(e.pos).sub(this.camera.position);
       const d = V2.length();
-      if (d > 460) continue;
+      if (d > 520) continue;
       V2.divideScalar(d);
       const ang = Math.acos(clamp(V2.dot(V1), -1, 1));
       if (ang < bestAng) { bestAng = ang; best = e; }
@@ -284,7 +288,6 @@ export class Gameplay {
     }
   }
 
-  // ---------- Director ----------
   startEvent() {
     const diff = DIFF[State.settings.difficulty] || DIFF.standard;
     const type = this.eventIdx % 2 === 0 ? 'raze' : 'defend';
@@ -307,23 +310,23 @@ export class Gameplay {
     if (type === 'raze') {
       obj.need = { drill: 1, rig: 2, wasp: Math.max(1, 2 + lvlBonus) };
       this.enemies.spawn('drill', site.x, site.z, { event: true });
-      this.enemies.spawn('rig', site.x + 22, site.z + 14, { event: true });
-      this.enemies.spawn('rig', site.x - 18, site.z - 20, { event: true });
-      for (let i = 0; i < obj.need.wasp; i++) this.enemies.spawn('wasp', site.x + Math.cos(i * 2.4) * 90, site.z + Math.sin(i * 2.4) * 90, { event: true });
+      this.enemies.spawn('rig', site.x + 28, site.z + 18, { event: true });
+      this.enemies.spawn('rig', site.x - 24, site.z - 26, { event: true });
+      for (let i = 0; i < obj.need.wasp; i++) this.enemies.spawn('wasp', site.x + Math.cos(i * 2.4) * 120, site.z + Math.sin(i * 2.4) * 120, { event: true });
       Bus.emit('banner', { title: 'HARVEST SITE DETECTED', sub: `Raze ${site.name} before it drinks the vale` });
     } else {
       const tree = this.world.spiritTrees[idx];
       tree.hp = 100;
       obj.tree = tree;
       obj.need = { wasp: Math.max(2, 3 + lvlBonus), rig: 2 };
-      for (let i = 0; i < obj.need.wasp; i++) this.enemies.spawn('wasp', site.x + Math.cos(i * 2.1) * 160, site.z + Math.sin(i * 2.1) * 160, { event: true });
-      this.enemies.spawn('rig', site.x + 60, site.z + 40, { event: true });
-      this.enemies.spawn('rig', site.x - 55, site.z - 45, { event: true });
+      for (let i = 0; i < obj.need.wasp; i++) this.enemies.spawn('wasp', site.x + Math.cos(i * 2.1) * 220, site.z + Math.sin(i * 2.1) * 220, { event: true });
+      this.enemies.spawn('rig', site.x + 75, site.z + 50, { event: true });
+      this.enemies.spawn('rig', site.x - 70, site.z - 55, { event: true });
       Bus.emit('banner', { title: 'THE AYLORA CALLS', sub: `Raiders circle ${site.name} — answer` });
     }
     State.objective = obj;
     this.beacon.visible = true;
-    this.beacon.position.set(site.x, heightAt(site.x, site.z) + 240, site.z);
+    this.beacon.position.set(site.x, heightAt(site.x, site.z) + 270, site.z);
     Sound.eventStart();
     Bus.emit('objective', obj);
   }
@@ -335,8 +338,8 @@ export class Gameplay {
     if (o.type === 'defend' && !o.wave2 && (o.killed.wasp || 0) >= Math.ceil(o.need.wasp / 2)) {
       o.wave2 = true;
       o.need.wasp += 2;
-      this.enemies.spawn('wasp', o.site.x + 180, o.site.z, { event: true });
-      this.enemies.spawn('wasp', o.site.x - 180, o.site.z + 60, { event: true });
+      this.enemies.spawn('wasp', o.site.x + 240, o.site.z, { event: true });
+      this.enemies.spawn('wasp', o.site.x - 240, o.site.z + 80, { event: true });
       Bus.emit('banner', { title: 'REINFORCEMENTS', sub: 'Two more wasps drop from the ridge' });
       Sound.eventStart();
     }
@@ -368,7 +371,6 @@ export class Gameplay {
     saveGame();
   }
 
-  // ---------- Per-frame ----------
   update(dt) {
     if (this.hitStop > 0) { this.hitStop -= dt; dt *= 0.15; }
     const p = this.player, C = this.controls, S = State.settings;
@@ -377,7 +379,6 @@ export class Gameplay {
 
     if (State.mode === 'dying') { this.updateDying(dt); return; }
 
-    // Timers.
     this.cd = Math.max(0, this.cd - dt);
     this.invuln = Math.max(0, this.invuln - dt);
     this.grazeCd = Math.max(0, this.grazeCd - dt);
@@ -389,24 +390,54 @@ export class Gameplay {
       if (State.surge <= 0) document.body.classList.remove('surging');
     }
 
-    // Steering.
+    // --- steering (flight) ---
     const sens = S.sens;
     const { mx, my } = C.consumeMouse();
+    const inv = S.invertY ? -1 : 1;
+    this.aiming = C.aim;
+    document.body.classList.toggle('aiming', this.aiming);
     if (S.mouseFlight && C.locked) {
-      const aimMul = this.aiming ? 0.55 : 1;
-      p.yaw -= mx * 0.0021 * sens * aimMul;
-      p.pitch -= my * 0.0017 * sens * aimMul * (S.invertY ? -1 : 1);
+      if (this.aiming) {
+        // Aim mode: mouse looks, dragon keeps flying.
+        this.look.yaw -= mx * 0.0021 * sens * 0.6;
+        this.look.pitch -= my * 0.0017 * sens * 0.6 * inv;
+        this.look.idle = 0;
+      } else {
+        const aimMul = 1;
+        p.yaw -= mx * 0.0021 * sens * aimMul;
+        p.pitch -= my * 0.0017 * sens * aimMul * inv;
+      }
     }
     p.yaw -= C.steerX * FLIGHT.turn * dt * (this.aiming ? 0.6 : 1);
-    p.pitch += C.steerY * FLIGHT.pitchRate * dt * (S.invertY ? -1 : 1);
+    p.pitch += C.steerY * FLIGHT.pitchRate * dt * inv;
     const noInput = Math.abs(C.steerY) < 0.05 && Math.abs(my) < 1;
     if (noInput) p.pitch = damp(p.pitch, 0, 0.5, dt);
     p.pitch = clamp(p.pitch, -FLIGHT.pitchMax, FLIGHT.pitchMax);
     p.yaw = wrapAngle(p.yaw);
 
-    // Speed & stamina.
-    this.aiming = C.aim;
-    document.body.classList.toggle('aiming', this.aiming);
+    // --- free look (right stick / touch drag) ---
+    const L = this.look;
+    const lookMul = this.aiming ? 0.55 : 1;
+    if (Math.abs(C.lookX) > 0.01 || Math.abs(C.lookY) > 0.01) {
+      L.yaw -= C.lookX * FLIGHT.lookRate * dt * sens * lookMul;
+      L.pitch -= C.lookY * FLIGHT.lookPitchRate * dt * sens * lookMul * inv;
+      L.idle = 0;
+    }
+    const tl = C.consumeLook();
+    if (tl.dx || tl.dy) {
+      L.yaw -= tl.dx * 0.0052 * sens;
+      L.pitch -= tl.dy * 0.0042 * sens * inv;
+      L.idle = 0;
+    }
+    if (this.aiming || C.fire) L.idle = 0; else L.idle += dt;
+    if (L.idle > FLIGHT.lookRecenter) {
+      L.yaw = damp(L.yaw, 0, 2.2, dt);
+      L.pitch = damp(L.pitch, 0, 2.2, dt);
+    }
+    L.yaw = clamp(L.yaw, -FLIGHT.lookYawMax, FLIGHT.lookYawMax);
+    L.pitch = clamp(L.pitch, -FLIGHT.lookPitchMax, FLIGHT.lookPitchMax);
+
+    // --- speed & stamina ---
     const wantBoost = C.boost && (State.stamina > 5 || State.surge > 0);
     this.boosting = wantBoost;
     if (wantBoost && State.surge <= 0) {
@@ -416,7 +447,7 @@ export class Gameplay {
       this.stamDelay = Math.max(0, (this.stamDelay || 0) - dt);
       if (this.stamDelay <= 0) State.stamina = Math.min(State.maxStamina, State.stamina + FLIGHT.stamRegen * dt);
     }
-    let targetSpeed = FLIGHT.base + (wantBoost ? FLIGHT.boostAdd : 0) - Math.sin(p.pitch) * 20;
+    let targetSpeed = FLIGHT.base + (wantBoost ? FLIGHT.boostAdd : 0) - Math.sin(p.pitch) * 22;
     if (State.surge > 0) targetSpeed *= 1.25;
     p.speed = damp(p.speed, clamp(targetSpeed, FLIGHT.min, FLIGHT.max), 1.2, dt);
 
@@ -429,7 +460,7 @@ export class Gameplay {
     p.bank = damp(p.bank, clamp(-yawRate / FLIGHT.turn, -1, 1) * FLIGHT.bankMax, 6, dt);
     this.right.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
 
-    // Collisions.
+    // --- collisions ---
     const h = heightAt(p.pos.x, p.pos.z);
     const floor = Math.max(h, WORLD.waterY - 2) + 2.4;
     if (p.pos.y < floor) {
@@ -443,7 +474,7 @@ export class Gameplay {
       } else {
         p.pos.y = floor;
         p.pitch = Math.max(p.pitch, 0.15);
-        if (p.speed > 55 && this.grazeCd <= 0) {
+        if (p.speed > 60 && this.grazeCd <= 0) {
           this.grazeCd = 0.6;
           this.damage(6, p.pos);
           this.fx.sparks(p.pos, 10, 0x8a7a5a, 12, 1.2, 0.4);
@@ -467,7 +498,6 @@ export class Gameplay {
       }
     }
 
-    // Spirit tree healing aura.
     for (const t of this.world.spiritTrees) {
       if (t.dimT > 0) continue;
       if (p.pos.distanceTo(t.pos) < 70) {
@@ -481,11 +511,10 @@ export class Gameplay {
       }
     }
 
-    // Combat.
+    // --- combat ---
     this.acquireTarget();
     if (C.fire && this.cd <= 0) this.fire();
 
-    // Dragon + rider pose.
     this.dragon.group.position.copy(p.pos);
     V1.copy(p.pos).add(F);
     this.dragon.group.lookAt(V1);
@@ -502,24 +531,22 @@ export class Gameplay {
     }
     this.rider.update(dt, aimYaw, aimPitch, p.bank, this.world.sky.atmos.night, this.aiming || !!this.target);
 
-    // Surge wingtip trails.
     if (State.surge > 0 && Math.random() < 0.7) {
       this.fx.sparks(this.dragon.wingtips[0], 1, 0xffc23d, 2, 1.6, 0.5);
       this.fx.sparks(this.dragon.wingtips[1], 1, 0xffc23d, 2, 1.6, 0.5);
     }
 
-    // Entities.
     this.enemies.update(dt, p, this.world.sky.atmos.night, this.invuln > 0);
     this.arrows.update(dt, this.enemies.list, (e, a, pt) => this.onArrowHit(e, a, pt));
 
-    // Director.
+    // --- director ---
     if (State.objective) {
       const o = State.objective;
       o.t += dt;
       if (o.type === 'defend' && o.tree) {
         let drain = 0;
         for (const e of this.enemies.list) {
-          if (e.event && !e.dead && !e.retreat && e.pos.distanceTo(o.tree.pos) < 170) drain += 2.2;
+          if (e.event && !e.dead && !e.retreat && e.pos.distanceTo(o.tree.pos) < 220) drain += 2.2;
         }
         o.treeHp = Math.max(0, o.treeHp - Math.min(drain, 6.6) * dt);
         o.tree.hp = o.treeHp;
@@ -531,7 +558,7 @@ export class Gameplay {
       if (this.calmT <= 0 && this.enemies.count(null, true) === 0) this.startEvent();
       if (this.enemies.count('wasp') < 2 && Math.random() < dt * 0.05) {
         const a = Math.random() * TAU;
-        this.enemies.spawn('wasp', p.pos.x + Math.cos(a) * 500, p.pos.z + Math.sin(a) * 500);
+        this.enemies.spawn('wasp', p.pos.x + Math.cos(a) * 600, p.pos.z + Math.sin(a) * 600);
       }
     }
 
@@ -545,33 +572,33 @@ export class Gameplay {
     const T = State.trial;
     const p = this.player.pos;
     if (!T.active) {
-      if (p.distanceTo(this.rings[0].pos) < 9.5) {
+      if (p.distanceTo(this.rings[0].pos) < 10.5) {
         T.active = true; T.idx = 1; T.t = 0; T.idle = 0;
         Sound.ring(0);
         this.fx.pickup(this.rings[0].pos, 0x8f5bff);
         Bus.emit('trial', { state: 'start' });
-        Bus.emit('toast', { text: 'Sky Trial begun — chase the violet rings', cls: 'info' });
+        Bus.emit('toast', { text: 'Sky Trial begun — chase the violet rings down the river', cls: 'info' });
       }
       return;
     }
     T.t += dt; T.idle += dt;
-    if (T.idle > 26) {
+    if (T.idle > 30) {
       T.active = false;
       Bus.emit('trial', { state: 'reset' });
       Bus.emit('toast', { text: 'The trial faded — re-enter the first ring to retry', cls: 'warn' });
       return;
     }
     const ring = this.rings[T.idx];
-    if (p.distanceTo(ring.pos) < 9.5) {
+    if (p.distanceTo(ring.pos) < 10.5) {
       T.idle = 0;
       Sound.ring(T.idx);
       this.fx.pickup(ring.pos, 0x8f5bff);
       State.score += SCORE.ring;
       Bus.emit('popup', { pos: ring.pos.clone(), text: `+${SCORE.ring}`, cls: '' });
       T.idx++;
-      if (T.idx >= 12) {
+      if (T.idx >= RING_COUNT) {
         T.active = false;
-        const bonus = SCORE.trial + Math.max(0, Math.round((90 - T.t) * 10));
+        const bonus = SCORE.trial + Math.max(0, Math.round((140 - T.t) * 10));
         State.score += bonus;
         addXP(XP.trial);
         const isBest = State.bestTrial === 0 || T.t < State.bestTrial;
@@ -587,11 +614,11 @@ export class Gameplay {
   updateRings() {
     const T = State.trial;
     const t = this.playT;
-    for (let i = 0; i < 12; i++) {
+    for (let i = 0; i < RING_COUNT; i++) {
       const r = this.rings[i];
       const d = this.ringDummy;
       d.position.copy(r.pos);
-      d.rotation.set(0, Math.atan2(riverX(r.pos.z + 10) - riverX(r.pos.z - 10), 20), t * 0.3 + r.phase);
+      d.rotation.set(0, Math.atan2(riverX(r.pos.z + 12) - riverX(r.pos.z - 12), 24), t * 0.3 + r.phase);
       let sc = 1, col = RING_IDLE;
       if (T.active) {
         if (i < T.idx) col = RING_DONE;
@@ -609,16 +636,16 @@ export class Gameplay {
   updateCamera(dt) {
     const p = this.player, S = State.settings;
     const mode = this.camModes[this.camMode];
-    const dist = mode.d * S.camDist * (this.aiming ? 0.7 : 1);
-    this.forward(F);
-    V1.copy(p.pos).addScaledVector(F, -dist).addScaledVector(UP, mode.h);
+    const dist = mode.d * S.camDist * (this.aiming ? 0.72 : 1);
+    this.camForward(FC);
+    V1.copy(p.pos).addScaledVector(FC, -dist).addScaledVector(UP, mode.h);
     const camH = heightAt(V1.x, V1.z) + 2;
     if (V1.y < camH) V1.y = camH;
     this.camPos.x = damp(this.camPos.x, V1.x, 6, dt);
     this.camPos.y = damp(this.camPos.y, V1.y, 6, dt);
     this.camPos.z = damp(this.camPos.z, V1.z, 6, dt);
     this.camera.position.copy(this.camPos);
-    V2.copy(p.pos).addScaledVector(F, 24).addScaledVector(UP, 2);
+    V2.copy(p.pos).addScaledVector(FC, 26).addScaledVector(UP, 2);
     this.camLook.x = damp(this.camLook.x, V2.x, 8, dt);
     this.camLook.y = damp(this.camLook.y, V2.y, 8, dt);
     this.camLook.z = damp(this.camLook.z, V2.z, 8, dt);
@@ -630,7 +657,7 @@ export class Gameplay {
       this.camera.rotation.z += (Math.random() - 0.5) * this.shake * 0.04;
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    const speedNorm = clamp((p.speed - 18) / 90, 0, 1);
+    const speedNorm = clamp((p.speed - 20) / 100, 0, 1);
     const targetFov = this.aiming ? 48 : 62 + speedNorm * 14 + (this.camMode === 2 ? 6 : 0);
     this.fov = damp(this.fov, targetFov, 5, dt);
     this.camera.fov = this.fov;
@@ -668,21 +695,21 @@ export class Gameplay {
 
   updateMenu(dt) {
     const p = this.player;
-    this.menuAngle += dt * 0.045;
-    const wx = Math.sin(this.menuAngle) * 650, wz = Math.cos(this.menuAngle) * 650;
-    const targetAlt = 175 + Math.sin(this.menuAngle * 2.3) * 30;
+    this.menuAngle += dt * 0.03;
+    const wx = Math.sin(this.menuAngle) * 1600, wz = Math.cos(this.menuAngle) * 1600;
+    const targetAlt = 230 + Math.sin(this.menuAngle * 2.3) * 40;
     const desiredYaw = Math.atan2(wx - p.pos.x, wz - p.pos.z);
     p.yaw = angleDamp(p.yaw, desiredYaw, 1.1, dt);
     p.pitch = damp(p.pitch, clamp((targetAlt - p.pos.y) * 0.004, -0.25, 0.25), 1.5, dt);
-    p.speed = damp(p.speed, 38, 1, dt);
+    p.speed = damp(p.speed, 42, 1, dt);
     this.forward(F);
     p.vel.copy(F).multiplyScalar(p.speed);
     p.pos.addScaledVector(p.vel, dt);
     const h = heightAt(p.pos.x, p.pos.z);
-    if (p.pos.y < h + 30) p.pos.y = h + 30;
+    if (p.pos.y < h + 34) p.pos.y = h + 34;
     for (const c of this.world.colliders) {
       V1.copy(p.pos).sub(c.pos);
-      const d = V1.length(), min = c.r + 12;
+      const d = V1.length(), min = c.r + 14;
       if (d < min && d > 0.01) p.pos.copy(c.pos).addScaledVector(V1.divideScalar(d), min);
     }
     p.bank = damp(p.bank, clamp(wrapAngle(desiredYaw - p.yaw) * 2, -0.6, 0.6), 3, dt);
@@ -692,16 +719,15 @@ export class Gameplay {
     this.dragon.group.rotateZ(p.bank);
     this.dragon.update(dt, { speed: p.speed, bank: p.bank, pitch: p.pitch, night: this.world.sky.atmos.night });
     this.rider.update(dt, 0, 0, p.bank, this.world.sky.atmos.night, false);
-    // Slow cinematic side orbit.
     const side = Math.sin(this.menuAngle * 1.7) * 0.9;
-    V1.copy(p.pos).addScaledVector(F, -24);
+    V1.copy(p.pos).addScaledVector(F, -26);
     V2.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
-    V1.addScaledVector(V2, side * 14).addScaledVector(UP, 9);
+    V1.addScaledVector(V2, side * 16).addScaledVector(UP, 10);
     const camH = heightAt(V1.x, V1.z) + 3;
     if (V1.y < camH) V1.y = camH;
     this.camPos.lerp(V1, 1 - Math.exp(-2.5 * dt));
     this.camera.position.copy(this.camPos);
-    V2.copy(p.pos).addScaledVector(F, 10);
+    V2.copy(p.pos).addScaledVector(F, 12);
     this.camLook.lerp(V2, 1 - Math.exp(-3 * dt));
     this.camera.lookAt(this.camLook);
     this.camera.fov = damp(this.camera.fov, 58, 2, dt);
@@ -711,7 +737,6 @@ export class Gameplay {
   }
 
   updatePaused(dt) {
-    // Gentle breathing camera while paused.
     this.camera.position.y += Math.sin(performance.now() * 0.0006) * 0.003;
     this.camera.getWorldQuaternion(CAMQ);
   }
