@@ -1,8 +1,8 @@
-/* VEYRA service worker v1.1.0
-   - purges every older cache on activate (fixes stale broken builds)
+/* VEYRA service worker v1.1.1
+   - purges every older cache on activate (this is what delivers the corrected boot.css)
    - stale-while-revalidate for same-origin assets so new pushes land on the next load
    - network-first for navigations, cache-first for pinned CDN engine + fonts */
-const VERSION = 'veyra-v1.1.0';
+const VERSION = 'veyra-v1.1.1';
 const SHELL = [
   './', './index.html', './css/style.css', './css/boot.css',
   './manifest.webmanifest', './icons/icon.svg',
