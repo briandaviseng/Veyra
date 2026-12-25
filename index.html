@@ -14,16 +14,9 @@
 <link rel="apple-touch-icon" href="./icons/icon.svg" id="apple-icon">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700;900&family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="./css/style.css">
-<script type="importmap">
-{
-  "imports": {
-    "three": "https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js",
-    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/"
-  }
-}
-</script>
+<link rel="stylesheet" href="./css/boot.css">
 </head>
 <body data-mode="boot">
 
@@ -135,7 +128,9 @@
     <p class="load-sub">SKIES&nbsp;OF&nbsp;LUMARA</p>
     <div class="load-bar"><div id="load-bar-fill"></div></div>
     <div class="load-meta"><span id="load-step">Waking the world…</span><span id="load-pct">0%</span></div>
+    <div class="boot-ledger" id="boot-ledger"></div>
     <p id="load-tip">Atokirina drift where the world dreams. Follow them to healing groves.</p>
+    <p id="boot-note" class="boot-note" hidden></p>
   </div>
 </div>
 
@@ -281,38 +276,240 @@
 <div id="fatal" hidden>
   <div class="fatal-card">
     <svg class="fatal-ico"><use href="#i-wing"/></svg>
-    <h2>The sky tore</h2>
+    <h2 id="fatal-title">The sky tore</h2>
     <p id="fatal-msg">Something interrupted the flight.</p>
-    <button class="btn btn-primary" id="btn-fatal-reload"><svg><use href="#i-restart"/></svg>Reload the world</button>
+    <div class="boot-ledger" id="fatal-ledger"></div>
+    <pre id="fatal-detail"></pre>
+    <div class="fatal-actions">
+      <button class="btn btn-primary" id="btn-fatal-reload"><svg><use href="#i-restart"/></svg>Retry flight</button>
+      <button class="btn btn-ghost" id="btn-fatal-mirror">Switch engine mirror</button>
+      <button class="btn btn-ghost" id="btn-fatal-cache">Clear cache &amp; reload</button>
+      <button class="btn btn-ghost" id="btn-fatal-copy">Copy diagnostics</button>
+    </div>
+    <p class="fatal-hint" id="fatal-hint"></p>
   </div>
 </div>
 
 <noscript><div class="fatal-card" style="position:fixed;inset:20% 10% auto;z-index:200"><h2>JavaScript required</h2><p>VEYRA is a fully 3D world — please enable JavaScript.</p></div></noscript>
 
 <script>
-(function(){
-  var supportsIM = typeof HTMLScriptElement === 'undefined' || !HTMLScriptElement.supports || HTMLScriptElement.supports('importmap');
-  var gl2 = false; try { gl2 = !!document.createElement('canvas').getContext('webgl2'); } catch(e){}
-  function showFatal(msg){
-    document.getElementById('loading').style.display = 'none';
-    var f = document.getElementById('fatal'); f.hidden = false;
-    document.getElementById('fatal-msg').textContent = msg;
-    document.getElementById('btn-fatal-reload').onclick = function(){ location.reload(); };
+/* VEYRA boot loader — classic script so it runs even when module loading is blocked.
+   Probes engine mirrors, injects the import map only after one answers, then loads the game. */
+(function () {
+  'use strict';
+  var MIRRORS = [
+    { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/three@0.164.1/' },
+    { name: 'jsDelivr Fastly', base: 'https://fastly.jsdelivr.net/npm/three@0.164.1/' },
+    { name: 'unpkg', base: 'https://unpkg.com/three@0.164.1/' }
+  ];
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var diag = { mirror: '—', stage: 'boot', error: '', stack: '', sw: 'unknown' };
+  var steps = [
+    { id: 'cap', label: 'Graphics & browser', state: 'run', note: '' },
+    { id: 'net', label: 'Engine mirror', state: 'wait', note: '' },
+    { id: 'mod', label: 'World modules', state: 'wait', note: '' },
+    { id: 'world', label: 'Building Lumara', state: 'wait', note: '' }
+  ];
+
+  function store(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
+
+  function paintLedger() {
+    var html = steps.map(function (s) {
+      var mark = s.state === 'ok' ? '✓' : s.state === 'fail' ? '✕' : s.state === 'run' ? '◈' : '·';
+      return '<div class="bl-row ' + s.state + '"><i>' + mark + '</i><span>' + s.label + '</span>' +
+        (s.note ? '<em>' + String(s.note).replace(/[<>&]/g, '') + '</em>' : '') + '</div>';
+    }).join('');
+    var a = $('boot-ledger'), b = $('fatal-ledger');
+    if (a) a.innerHTML = html;
+    if (b) b.innerHTML = html;
   }
-  if (!supportsIM || !gl2) {
-    showFatal(!gl2
-      ? 'This device or browser does not expose WebGL2, which the world needs to render. Try a current Chrome, Edge, Firefox or Safari.'
-      : 'This browser is too old for the world loader (import maps). Please update to a current Chrome, Edge, Firefox or Safari 16.4+.');
-    window.__veyraBlocked = true;
-  } else {
-    setTimeout(function(){
-      if (!window.__veyraBooted && !window.__veyraBlocked) {
-        showFatal('The world loader never started — a network filter may be blocking the Three.js CDN, or the browser blocked ES modules. Check your connection and reload.');
+  function step(id, state, note) {
+    for (var i = 0; i < steps.length; i++) if (steps[i].id === id) { steps[i].state = state; steps[i].note = note || ''; }
+    paintLedger();
+  }
+  function note(text) { var n = $('boot-note'); if (n) { n.textContent = text; n.hidden = !text; } }
+
+  function diagnostics() {
+    return [
+      'VEYRA boot diagnostics',
+      'time: ' + new Date().toISOString(),
+      'url: ' + location.href,
+      'online: ' + navigator.onLine,
+      'stage: ' + diag.stage,
+      'mirror: ' + diag.mirror,
+      'serviceWorker: ' + diag.sw,
+      'webgl2: ' + (window.__veyraGL2 ? 'yes' : 'no'),
+      'importmaps: ' + (window.__veyraIM ? 'yes' : 'no'),
+      'local module reached: ' + (!!window.__veyraLocal),
+      'app module reached: ' + (!!window.__veyraBooted),
+      'ua: ' + navigator.userAgent,
+      'error: ' + diag.error,
+      diag.stack ? 'stack:\n' + diag.stack : ''
+    ].filter(Boolean).join('\n');
+  }
+
+  function fail(err, stage, hint) {
+    if (window.__veyraFailed) return;
+    window.__veyraFailed = true;
+    diag.stage = stage || diag.stage;
+    diag.error = (err && err.message) ? err.message : String(err || 'unknown');
+    diag.stack = (err && err.stack) ? String(err.stack).split('\n').slice(0, 6).join('\n') : '';
+    for (var i = 0; i < steps.length; i++) if (steps[i].state === 'run' || steps[i].state === 'wait') steps[i].state = steps[i].id === 'cap' ? 'ok' : 'fail';
+    paintLedger();
+    var loading = $('loading');
+    if (loading) { loading.classList.add('done'); loading.style.display = 'none'; }
+    var titles = {
+      cap: 'This device cannot open the sky',
+      net: 'The engine could not be reached',
+      mod: 'The world files did not arrive',
+      world: 'The world failed to wake'
+    };
+    var msgs = {
+      cap: 'VEYRA renders a fully 3D world and needs WebGL2 plus import-map support. Try a current Chrome, Edge, Firefox, or Safari 16.4+ with hardware acceleration enabled.',
+      net: 'All three engine mirrors failed to answer. This is usually an offline device, a blocking network filter, or a privacy extension. Reconnect and retry — or switch mirror.',
+      mod: 'The game modules were requested but never executed. On GitHub Pages this normally means the files are not at the site root, Pages is still building, or an old service worker is serving stale files. Clear the cache below and retry.',
+      world: 'The world builder hit an error while generating terrain, flora or entities. The detail below says exactly where. A retry or cache clear usually resolves it.'
+    };
+    $('fatal-title').textContent = titles[diag.stage] || 'The sky tore';
+    $('fatal-msg').textContent = msgs[diag.stage] || msgs.world;
+    $('fatal-detail').textContent = diagnostics();
+    $('fatal-hint').textContent = hint || 'Escape hatches: append ?nosw=1 to the URL to bypass the service worker, or ?cdn=1 / ?cdn=2 to force a mirror.';
+    $('btn-fatal-mirror').hidden = diag.stage === 'cap';
+    $('fatal').hidden = false;
+    console.error('[VEYRA] boot failure', diag, err);
+  }
+  window.__veyraFail = fail;
+  window.__veyraStep = step;
+
+  $('btn-fatal-reload').addEventListener('click', function () { try { sessionStorage.removeItem('veyra.tries'); } catch (e) {} location.reload(); });
+  $('btn-fatal-mirror').addEventListener('click', function () {
+    var i = parseInt(store('veyra.cdn') || '0', 10) || 0;
+    store('veyra.cdn', String((i + 1) % MIRRORS.length));
+    store('veyra.tries', '0');
+    location.reload();
+  });
+  $('btn-fatal-cache').addEventListener('click', function () {
+    var btn = this; btn.disabled = true; btn.textContent = 'Clearing…';
+    var jobs = [];
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }).catch(function () {}));
+    if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
+    Promise.all(jobs).then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); });
+  });
+  $('btn-fatal-copy').addEventListener('click', function () {
+    var btn = this, text = diagnostics();
+    var done = function () { btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = 'Copy diagnostics'; }, 1800); };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
+    else fallback();
+    function fallback() {
+      var ta = document.createElement('textarea');
+      ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = 'Select the text above'; }
+      ta.remove();
+    }
+  });
+
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistration().then(function (r) {
+      diag.sw = r ? (r.active ? 'active' : 'installing') : 'none';
+    }).catch(function () { diag.sw = 'error'; });
+  } else diag.sw = 'unsupported';
+
+  if (params.get('nosw') === '1' && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.getRegistrations().then(function (rs) {
+      rs.forEach(function (r) { r.unregister(); });
+      if (window.caches) caches.keys().then(function (ks) { ks.forEach(function (k) { caches.delete(k); }); });
+    }).catch(function () {});
+    diag.sw = 'bypassed (?nosw=1)';
+  }
+
+  // --- capability gate ---
+  var gl2 = false;
+  try { var c = document.createElement('canvas'); gl2 = !!(c.getContext('webgl2') || c.getContext('experimental-webgl2')); } catch (e) {}
+  window.__veyraGL2 = gl2;
+  var im = (typeof HTMLScriptElement === 'undefined') || !HTMLScriptElement.supports || HTMLScriptElement.supports('importmap');
+  window.__veyraIM = im;
+  paintLedger();
+  if (!gl2 || !im) {
+    step('cap', 'fail', !gl2 ? 'no WebGL2' : 'no import maps');
+    fail(new Error(!gl2 ? 'WebGL2 unavailable' : 'Import maps unsupported'), 'cap');
+    return;
+  }
+  step('cap', 'ok', 'WebGL2 ready');
+
+  // --- mirror probe (fetch, not import: keeps the import map slot free) ---
+  var forced = params.get('cdn');
+  var startIdx = forced !== null ? (parseInt(forced, 10) || 0) : (parseInt(store('veyra.cdn') || '0', 10) || 0);
+  startIdx = ((startIdx % MIRRORS.length) + MIRRORS.length) % MIRRORS.length;
+
+  function probe(base) {
+    return new Promise(function (resolve, reject) {
+      var ctl = ('AbortController' in window) ? new AbortController() : null;
+      var t = setTimeout(function () { if (ctl) ctl.abort(); reject(new Error('timed out after 9s')); }, 9000);
+      fetch(base + 'package.json', { mode: 'cors', cache: 'force-cache', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { clearTimeout(t); if (!r.ok) throw new Error('HTTP ' + r.status); resolve(base); })
+        .catch(function (e) { clearTimeout(t); reject(e); });
+    });
+  }
+
+  function launch(idx) {
+    var m = MIRRORS[idx];
+    diag.mirror = m.name + ' · ' + m.base;
+    store('veyra.cdn', String(idx));
+    step('net', 'ok', m.name);
+    step('mod', 'run', 'fetching');
+    var map = document.createElement('script');
+    map.type = 'importmap';
+    map.textContent = JSON.stringify({ imports: { 'three': m.base + 'build/three.module.js', 'three/addons/': m.base + 'examples/jsm/' } });
+    document.head.appendChild(map);
+    var s = document.createElement('script');
+    s.type = 'module';
+    s.src = './js/main.js';
+    s.onerror = function () { fail(new Error('Could not load ./js/main.js'), 'mod'); };
+    document.head.appendChild(s);
+  }
+
+  (async function () {
+    step('net', 'run', 'probing');
+    var lastErr = null;
+    for (var k = 0; k < MIRRORS.length; k++) {
+      var idx = (startIdx + k) % MIRRORS.length;
+      note('Contacting ' + MIRRORS[idx].name + '…');
+      try {
+        await probe(MIRRORS[idx].base);
+        note('');
+        launch(idx);
+        return;
+      } catch (e) {
+        lastErr = e;
+        step('net', 'run', MIRRORS[idx].name + ' failed');
       }
-    }, 30000);
-  }
+    }
+    note('');
+    step('net', 'fail', 'all mirrors unreachable');
+    fail(lastErr || new Error('All mirrors unreachable'), 'net');
+  })();
+
+  // --- staged watchdogs: informative, never a dead end ---
+  setTimeout(function () {
+    if (window.__veyraFailed) return;
+    if (!window.__veyraLocal) note('Still fetching world files… a slow connection or a stale cache can cause this.');
+    else if (!window.__veyraBooted) note('Engine modules are downloading — first visit on a slow link can take a moment.');
+  }, 12000);
+
+  setTimeout(function () {
+    if (window.__veyraFailed || window.__veyraBooted) return;
+    if (!window.__veyraLocal) {
+      step('mod', 'fail', 'main.js never ran');
+      fail(new Error('./js/main.js did not execute within 45s'), 'mod',
+        'Check that index.html, css/ and js/ sit at the root of what Pages publishes, and that Settings → Pages shows a successful deployment.');
+    } else {
+      step('mod', 'fail', 'engine modules stalled');
+      fail(new Error('Engine modules did not finish loading within 45s'), 'net');
+    }
+  }, 45000);
 })();
 </script>
-<script type="module" src="./js/main.js"></script>
 </body>
 </html>
