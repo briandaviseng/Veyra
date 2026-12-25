@@ -8,13 +8,13 @@ A fully 3D, open-world **dragon-riding flight game** in a bioluminescent alien w
 
 ## Deploy to GitHub Pages
 
-1. Push this repo to GitHub (branch `main`).
-2. Repo **Settings → Pages → Source: GitHub Actions**.
-3. The included workflow generates PNG icons, then deploys. Your game is live at `https://<user>.github.io/<repo>/`.
+1. Push this repo to GitHub (branch `main`). `index.html`, `css/`, `js/`, `icons/`, `sw.js` and `manifest.webmanifest` must sit at the **repository root**.
+2. Repo **Settings → Pages → Source: GitHub Actions** (the included workflow generates PNG icons and deploys).
+   - Using **Deploy from a branch** instead also works — pick `main` / `(root)`. PNG icons are skipped; the SVG icon is used.
+3. Wait for the deployment to show a green check, then open `https://<user>.github.io/<repo>/`.
 
 ## Run locally
 
 ```bash
 npm start            # serves on http://localhost:8080
 # or: python3 -m http.server 8080
-```
