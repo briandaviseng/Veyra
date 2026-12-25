@@ -1,9 +1,6 @@
-/* VEYRA service worker v1.1.2
-   - purges every older cache on activate so the corrected index.html is delivered
-   - stale-while-revalidate for same-origin assets so new pushes land on the next load
-   - network-first for navigations, cache-first for pinned CDN engine + fonts
-   - boot CSS is now inline in index.html; css/boot.css is no longer requested */
-const VERSION = 'veyra-v1.1.2';
+/* VEYRA service worker v1.2.0 — eight-biome world update.
+   Purges older caches on activate; stale-while-revalidate for same-origin assets. */
+const VERSION = 'veyra-v1.2.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
@@ -52,10 +49,8 @@ self.addEventListener('fetch', (e) => {
   const isEngine = url.hostname.endsWith('jsdelivr.net') || url.hostname.endsWith('unpkg.com');
   const isFont = url.hostname.endsWith('gstatic.com') || url.hostname.endsWith('googleapis.com');
 
-  // Spotify and other services: never intercept.
   if (!sameOrigin && !isEngine && !isFont) return;
 
-  // Navigations: network first, cached shell offline.
   if (req.mode === 'navigate') {
     e.respondWith((async () => {
       const cache = await caches.open(VERSION);
@@ -70,7 +65,6 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Pinned engine + fonts: cache first (immutable versions).
   if (isEngine || isFont) {
     e.respondWith((async () => {
       const cache = await caches.open(VERSION);
@@ -87,7 +81,6 @@ self.addEventListener('fetch', (e) => {
     return;
   }
 
-  // Same-origin assets: stale-while-revalidate — instant load, self-healing on next visit.
   e.respondWith((async () => {
     const cache = await caches.open(VERSION);
     const hit = await cache.match(req);
