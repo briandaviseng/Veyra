@@ -131,6 +131,7 @@
     <div class="boot-ledger" id="boot-ledger"></div>
     <p id="load-tip">Atokirina drift where the world dreams. Follow them to healing groves.</p>
     <p id="boot-note" class="boot-note" hidden></p>
+    <div class="load-build"><span class="build-chip" id="build-chip">build —</span></div>
   </div>
 </div>
 
@@ -165,6 +166,7 @@
     <label class="mini-field">DIFFICULTY<select id="menu-difficulty" class="select"><option value="calm">Calm</option><option value="standard">Standard</option><option value="fierce">Fierce</option></select></label>
     <button class="btn btn-ghost btn-sm" id="btn-install" hidden><svg><use href="#i-install"/></svg>Install app</button>
     <span id="install-hint" hidden>On iPhone: Share → Add to Home Screen</span>
+    <span class="build-chip" id="build-chip-menu">build —</span>
     <span class="menu-credit">PWA · offline-ready · original world inspired by bioluminescent alien jungles · music via Spotify</span>
   </div>
 </div>
@@ -285,6 +287,7 @@
       <button class="btn btn-ghost" id="btn-fatal-mirror">Switch engine mirror</button>
       <button class="btn btn-ghost" id="btn-fatal-cache">Clear cache &amp; reload</button>
       <button class="btn btn-ghost" id="btn-fatal-copy">Copy diagnostics</button>
+      <button class="btn btn-ghost" id="btn-fatal-dismiss">Dismiss</button>
     </div>
     <p class="fatal-hint" id="fatal-hint"></p>
   </div>
@@ -294,9 +297,11 @@
 
 <script>
 /* VEYRA boot loader — classic script so it runs even when module loading is blocked.
-   Probes engine mirrors, injects the import map only after one answers, then loads the game. */
+   Probes engine mirrors, injects the import map only after one answers, then loads the game.
+   The diagnostic panel is shown ONLY by adding .open — never by attribute alone. */
 (function () {
   'use strict';
+  var BUILD = 'v1.1.1';
   var MIRRORS = [
     { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/three@0.164.1/' },
     { name: 'jsDelivr Fastly', base: 'https://fastly.jsdelivr.net/npm/three@0.164.1/' },
@@ -311,6 +316,10 @@
     { id: 'mod', label: 'World modules', state: 'wait', note: '' },
     { id: 'world', label: 'Building Lumara', state: 'wait', note: '' }
   ];
+
+  var chip = $('build-chip'), chipMenu = $('build-chip-menu');
+  if (chip) chip.textContent = 'build ' + BUILD;
+  if (chipMenu) chipMenu.textContent = 'build ' + BUILD;
 
   function store(k, v) { try { if (v === undefined) return sessionStorage.getItem(k); sessionStorage.setItem(k, v); } catch (e) {} return null; }
 
@@ -333,6 +342,7 @@
   function diagnostics() {
     return [
       'VEYRA boot diagnostics',
+      'build: ' + BUILD,
       'time: ' + new Date().toISOString(),
       'url: ' + location.href,
       'online: ' + navigator.onLine,
@@ -343,11 +353,15 @@
       'importmaps: ' + (window.__veyraIM ? 'yes' : 'no'),
       'local module reached: ' + (!!window.__veyraLocal),
       'app module reached: ' + (!!window.__veyraBooted),
+      'game mode: ' + document.body.dataset.mode,
       'ua: ' + navigator.userAgent,
       'error: ' + diag.error,
       diag.stack ? 'stack:\n' + diag.stack : ''
     ].filter(Boolean).join('\n');
   }
+
+  function openPanel() { var f = $('fatal'); f.hidden = false; f.classList.add('open'); }
+  function closePanel() { var f = $('fatal'); f.classList.remove('open'); f.hidden = true; }
 
   function fail(err, stage, hint) {
     if (window.__veyraFailed) return;
@@ -374,9 +388,9 @@
     $('fatal-title').textContent = titles[diag.stage] || 'The sky tore';
     $('fatal-msg').textContent = msgs[diag.stage] || msgs.world;
     $('fatal-detail').textContent = diagnostics();
-    $('fatal-hint').textContent = hint || 'Escape hatches: append ?nosw=1 to the URL to bypass the service worker, or ?cdn=1 / ?cdn=2 to force a mirror.';
+    $('fatal-hint').textContent = hint || 'Escape hatches: append ?nosw=1 to bypass the service worker, or ?cdn=1 / ?cdn=2 to force a mirror. Dismiss closes this panel if the world is already flying behind it.';
     $('btn-fatal-mirror').hidden = diag.stage === 'cap';
-    $('fatal').hidden = false;
+    openPanel();
     console.error('[VEYRA] boot failure', diag, err);
   }
   window.__veyraFail = fail;
@@ -399,8 +413,6 @@
   $('btn-fatal-copy').addEventListener('click', function () {
     var btn = this, text = diagnostics();
     var done = function () { btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = 'Copy diagnostics'; }, 1800); };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () { fallback(); });
-    else fallback();
     function fallback() {
       var ta = document.createElement('textarea');
       ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
@@ -408,6 +420,12 @@
       try { document.execCommand('copy'); done(); } catch (e) { btn.textContent = 'Select the text above'; }
       ta.remove();
     }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
+    else fallback();
+  });
+  $('btn-fatal-dismiss').addEventListener('click', function () {
+    closePanel();
+    window.__veyraFailed = false;
   });
 
   if ('serviceWorker' in navigator) {
