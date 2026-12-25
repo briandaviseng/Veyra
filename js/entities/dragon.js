@@ -3,7 +3,7 @@ import { TEX } from '../utils/textures.js';
 import { clamp, damp, lerp, TAU } from '../utils/math.js';
 import { Sound } from '../audio.js';
 
-const V1 = new THREE.Vector3(), V2 = new THREE.Vector3();
+const V1 = new THREE.Vector3();
 
 function wingMembraneGeometry() {
   const geo = new THREE.BufferGeometry();
@@ -27,6 +27,12 @@ export class Dragon {
       emissive: 0xffffff, emissiveMap: TEX.skinGlow, emissiveIntensity: 0.15
     });
     this.skinMat = skinMat;
+    // Crimson head / jaw — reference ikran coloration.
+    const headMat = new THREE.MeshStandardMaterial({
+      map: TEX.skinHead, roughness: 0.5, metalness: 0.05,
+      emissive: 0xffffff, emissiveMap: TEX.skinGlow, emissiveIntensity: 0.15
+    });
+    this.headMat = headMat;
     const memMat = new THREE.MeshStandardMaterial({
       map: TEX.membrane, transparent: true, opacity: 0.94, side: THREE.DoubleSide,
       roughness: 0.6, emissive: 0xffffff, emissiveMap: TEX.memGlow, emissiveIntensity: 0.1
@@ -35,7 +41,6 @@ export class Dragon {
     const hornMat = new THREE.MeshStandardMaterial({ color: 0xd8c9a8, roughness: 0.5 });
     const eyeMat = new THREE.MeshStandardMaterial({ color: 0x331a00, emissive: 0xffc23d, emissiveIntensity: 1.8 });
 
-    // Body — lathe along +Z.
     const prof = [
       new THREE.Vector2(0.05, 0), new THREE.Vector2(0.45, 0.8), new THREE.Vector2(0.75, 2.2),
       new THREE.Vector2(0.95, 3.6), new THREE.Vector2(0.85, 4.6), new THREE.Vector2(0.6, 5.4),
@@ -47,14 +52,13 @@ export class Dragon {
     body.castShadow = true;
     this.group.add(body);
 
-    // Neck chain + head.
     this.neck = [];
     let parent = this.group;
-    let zOff = 6.2;
+    const zOff = 6.2;
     for (let i = 0; i < 3; i++) {
       const seg = new THREE.Group();
       seg.position.set(0, i === 0 ? 0.1 : 0, i === 0 ? zOff : 0.95);
-      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3 - i * 0.05, 0.36 - i * 0.05, 1, 8), skinMat);
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3 - i * 0.05, 0.36 - i * 0.05, 1, 8), i === 2 ? headMat : skinMat);
       m.rotation.x = Math.PI / 2; m.position.z = 0.5; m.castShadow = true;
       seg.add(m);
       parent.add(seg);
@@ -65,13 +69,13 @@ export class Dragon {
     head.position.set(0, 0.05, 1);
     parent.add(head);
     this.head = head;
-    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), skinMat);
+    const skull = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), headMat);
     skull.scale.set(1, 0.8, 1.35); skull.castShadow = true;
     head.add(skull);
-    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 1.1), skinMat);
+    const snout = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 1.1), headMat);
     snout.position.set(0, -0.05, 0.95); snout.castShadow = true;
     head.add(snout);
-    this.jaw = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 1), skinMat);
+    this.jaw = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.14, 1), headMat);
     this.jaw.position.set(0, -0.26, 0.85);
     head.add(this.jaw);
     for (const sx of [-1, 1]) {
@@ -89,7 +93,6 @@ export class Dragon {
     head.add(crest);
     this.crest = crest;
 
-    // Wings.
     this.wings = [];
     const buildWing = (side, rear) => {
       const scale = rear ? 0.55 : 1;
@@ -133,7 +136,6 @@ export class Dragon {
     buildWing(1, false); buildWing(-1, false);
     buildWing(1, true); buildWing(-1, true);
 
-    // Tail chain.
     this.tail = [];
     parent = this.group;
     const lens = [1.3, 1.2, 1.1, 1.0];
@@ -154,7 +156,6 @@ export class Dragon {
       parent.add(fin);
     }
 
-    // Tucked legs.
     for (const sx of [-1, 1]) {
       const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 1.2, 6), skinMat);
       thigh.position.set(sx * 0.55, -0.5, 1.7); thigh.rotation.x = 0.9;
@@ -170,7 +171,6 @@ export class Dragon {
       }
     }
 
-    // Saddle.
     const saddle = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.25, 1.4), new THREE.MeshStandardMaterial({ color: 0x2a1f3d, roughness: 0.9 }));
     saddle.position.set(0, 0.95, 3.3);
     this.group.add(saddle);
@@ -188,7 +188,7 @@ export class Dragon {
   headPos(out) { return this.head.getWorldPosition(out); }
 
   update(dt, f) {
-    const speedNorm = clamp((f.speed - 18) / 90, 0, 1);
+    const speedNorm = clamp((f.speed - 20) / 100, 0, 1);
     const freq = f.dead ? 0 : lerp(2.3, 0.7, speedNorm) * (f.boost ? 1.7 : 1);
     const amp = f.dead ? 0 : lerp(0.85, 0.14, speedNorm) * (f.boost ? 1.4 : 1);
     this.phase += dt * freq * TAU;
@@ -203,13 +203,19 @@ export class Dragon {
     this.roarT = Math.max(0, this.roarT - dt * 1.2);
     const roarCurve = Math.sin(this.roarT * Math.PI);
     this.flash = Math.max(0, this.flash - dt * 3);
-    this.skinMat.emissive.setRGB(1, 1 - this.flash * 0.8, 1 - this.flash * 0.8);
     const night = f.night || 0;
     const surgeGlow = f.surge ? 1.6 : 0;
+    const er = 1, eg = 1 - this.flash * 0.8, eb = 1 - this.flash * 0.8;
+    this.skinMat.emissive.setRGB(er, eg, eb);
+    this.headMat.emissive.setRGB(er, eg, eb);
     this.skinMat.emissiveIntensity = 0.12 + night * 1.1 + surgeGlow;
+    this.headMat.emissiveIntensity = 0.12 + night * 1.1 + surgeGlow;
     this.memMat.emissiveIntensity = 0.08 + night * 1.2 + surgeGlow * 0.8;
-    if (f.surge) { this.skinMat.emissive.setRGB(1, 0.85, 0.4); this.memMat.emissive.setRGB(1, 0.9, 0.5); }
-    else this.memMat.emissive.setRGB(1, 1, 1);
+    if (f.surge) {
+      this.skinMat.emissive.setRGB(1, 0.85, 0.4);
+      this.headMat.emissive.setRGB(1, 0.85, 0.4);
+      this.memMat.emissive.setRGB(1, 0.9, 0.5);
+    } else this.memMat.emissive.setRGB(1, 1, 1);
 
     for (const w of this.wings) {
       const ph = this.phase + (w.rear ? 0.6 : 0);
@@ -232,7 +238,6 @@ export class Dragon {
       this.tail[i].rotation.x = Math.sin(this.phase * 0.35 + i) * 0.04 + (f.dead ? 0.1 : 0);
     }
 
-    // Rebuild membranes in dragon-local space.
     this.group.updateMatrixWorld(true);
     for (const w of this.wings) {
       const attr = w.membrane.geometry.attributes.position;
