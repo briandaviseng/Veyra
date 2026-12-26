@@ -43,7 +43,6 @@ export class Gameplay {
     this.beacon.visible = false;
     this.scene.add(this.beacon);
 
-    // Dive wind streaks.
     this.streakGeo = new THREE.BufferGeometry();
     this.streakPos = new Float32Array(STREAKS * 6);
     this.streakGeo.setAttribute('position', new THREE.BufferAttribute(this.streakPos, 3));
@@ -419,7 +418,7 @@ export class Gameplay {
     const h = heightAt(p.pos.x, p.pos.z);
     const floor = Math.max(h, WORLD.waterY - 2) + 2.4;
 
-    // --- steering ---
+    // --- flight steering (invertY applies HERE only) ---
     const sens = S.sens;
     const { mx, my } = C.consumeMouse();
     const inv = S.invertY ? -1 : 1;
@@ -427,8 +426,9 @@ export class Gameplay {
     document.body.classList.toggle('aiming', this.aiming);
     if (S.mouseFlight && C.locked) {
       if (this.aiming) {
+        // Aim-look is always natural, never inverted.
         this.look.yaw -= mx * 0.0021 * sens * 0.6;
-        this.look.pitch -= my * 0.0017 * sens * 0.6 * inv;
+        this.look.pitch -= my * 0.0017 * sens * 0.6;
         this.look.idle = 0;
       } else {
         p.yaw -= mx * 0.0021 * sens;
@@ -443,18 +443,18 @@ export class Gameplay {
     p.pitch = clamp(p.pitch, -FLIGHT.pitchMax, FLIGHT.pitchMax);
     p.yaw = wrapAngle(p.yaw);
 
-    // --- free look ---
+    // --- free look: right stick / touch drag are ALWAYS natural ---
     const L = this.look;
     const lookMul = this.aiming ? 0.55 : 1;
     if (Math.abs(C.lookX) > 0.01 || Math.abs(C.lookY) > 0.01) {
       L.yaw -= C.lookX * FLIGHT.lookRate * dt * sens * lookMul;
-      L.pitch -= C.lookY * FLIGHT.lookPitchRate * dt * sens * lookMul * inv;
+      L.pitch -= C.lookY * FLIGHT.lookPitchRate * dt * sens * lookMul;
       L.idle = 0;
     }
     const tl = C.consumeLook();
     if (tl.dx || tl.dy) {
       L.yaw -= tl.dx * 0.0052 * sens;
-      L.pitch -= tl.dy * 0.0042 * sens * inv;
+      L.pitch -= tl.dy * 0.0042 * sens;
       L.idle = 0;
     }
     if (this.aiming || C.fire) L.idle = 0; else L.idle += dt;
@@ -487,7 +487,7 @@ export class Gameplay {
     }
     if (p.landed && p.pitch > 0.35) { p.landed = false; p.speed = 18; p.pos.y += 2; this.flapAnim = 0.5; Sound.flap(1.2); }
 
-    // --- energy flight: gravity along the flight path ---
+    // --- energy flight ---
     if (p.landed) {
       p.speed = 0;
       p.pos.y = damp(p.pos.y, floor, 8, dt);
@@ -502,7 +502,6 @@ export class Gameplay {
     p.vel.copy(F).multiplyScalar(p.speed);
     if (!p.landed) p.pos.addScaledVector(p.vel, dt);
 
-    // barrel roll dodge
     let rollSpin = 0;
     if (this.rollT > 0) {
       this.rollT = Math.max(0, this.rollT - dt);
@@ -517,7 +516,6 @@ export class Gameplay {
     p.bank = damp(p.bank, clamp(-yawRate / FLIGHT.turn, -1, 1) * FLIGHT.bankMax, 6, dt);
     this.right.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
 
-    // --- collisions ---
     if (!p.landed && p.pos.y < floor) {
       const overWater = h < WORLD.waterY;
       if (overWater && p.pos.y < WORLD.waterY + 1.6) {
@@ -566,7 +564,6 @@ export class Gameplay {
       }
     }
 
-    // --- combat ---
     this.acquireTarget();
     if (C.fire && this.cd <= 0 && !p.landed) this.fire();
 
@@ -593,7 +590,6 @@ export class Gameplay {
       this.fx.sparks(this.dragon.wingtips[1], 1, 0xffc23d, 2, 1.6, 0.5);
     }
 
-    // --- dive wind streaks ---
     const streakA = clamp((p.speed - 60) / 35, 0, 0.5);
     this.streakMat.opacity = streakA;
     this.streaks.visible = streakA > 0.02;
@@ -617,7 +613,6 @@ export class Gameplay {
     this.enemies.update(dt, p, this.world.sky.atmos.night, this.invuln > 0);
     this.arrows.update(dt, this.enemies.list, (e, a, pt) => this.onArrowHit(e, a, pt));
 
-    // --- director ---
     if (State.objective) {
       const o = State.objective;
       o.t += dt;
