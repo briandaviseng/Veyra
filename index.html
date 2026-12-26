@@ -28,6 +28,31 @@
 .tbtn.roll{width:56px;height:56px;color:#c9a8ff;border-color:rgba(143,91,255,.5)}
 .tbtn.roll svg{width:19px;height:19px}
 
+/* ---- Console mode: gamepad present → no on-screen buttons ---- */
+#pad-status,#pad-arrow,#pad-hints,#pad-pause{display:none}
+body.gamepad button{display:none!important}
+body.gamepad #touch-layer{display:none!important}
+body.gamepad .menu-bottom .mini-field{display:none!important}
+body.gamepad .tabs,body.gamepad .panes,body.gamepad .sheet-foot{display:none!important}
+body.gamepad #music-panel{display:none!important}
+body.gamepad #pad-status{display:flex}
+body.gamepad #pad-hints{display:block}
+body.gamepad[data-mode="playing"] #pad-arrow,body.gamepad[data-mode="dying"] #pad-arrow{display:flex}
+body.gamepad[data-mode="paused"] #pad-pause{display:block}
+#pad-status{position:absolute;right:calc(14px + var(--sar));top:calc(12px + var(--sat));gap:8px;align-items:center;pointer-events:none}
+#pad-status span{width:34px;height:34px;border-radius:10px;border:1px solid var(--line);background:rgba(10,18,38,.6);display:flex;align-items:center;justify-content:center;color:var(--cyan)}
+#pad-status svg{width:17px;height:17px}
+#pad-status .muted{color:var(--red)}
+#pad-status .playing{color:var(--leaf)}
+#pad-arrow{position:absolute;right:calc(14px + var(--sar));bottom:calc(14px + var(--sab));align-items:center;gap:8px;padding:9px 15px;border-radius:12px;border:1px solid var(--line);background:rgba(6,10,24,.7);color:var(--cyan);pointer-events:none;overflow:hidden}
+#pad-arrow svg{width:20px;height:20px}
+#pad-arrow span{font:700 11px var(--ui);letter-spacing:.12em;text-transform:uppercase}
+#pad-arrow i{position:absolute;left:0;bottom:0;height:3px;width:100%;transform-origin:left;background:var(--gold);transform:scaleX(0)}
+#pad-hints{position:absolute;left:50%;bottom:calc(48px + var(--sab));transform:translateX(-50%);text-align:center;max-width:82vw;font:600 10px/1.8 var(--ui);letter-spacing:.09em;color:var(--muted);background:rgba(6,10,24,.55);border:1px solid var(--line);border-radius:10px;padding:7px 14px;pointer-events:none}
+#pad-hints b{color:var(--cyan);font-weight:700}
+#pad-pause{padding:20px 24px;font:600 14px/2.1 var(--ui);color:var(--cyan);letter-spacing:.06em;text-align:center}
+#pad-pause b{color:var(--gold)}
+
 .boot-ledger{display:flex;flex-direction:column;gap:5px;margin-top:18px;text-align:left;font:500 11.5px/1.4 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 .bl-row{display:flex;align-items:center;gap:9px;padding:5px 10px;border-radius:8px;border:1px solid rgba(80,220,255,.12);background:rgba(8,14,32,.55);color:#93a7cc;transition:border-color .25s,color .25s,background .25s}
 .bl-row i{font-style:normal;width:14px;text-align:center;flex:none;font-size:12px}
@@ -65,6 +90,7 @@
   .fatal-actions .btn{flex:1 1 46%;justify-content:center}
   #fatal-detail{max-height:150px;font-size:10.5px}
   .bl-row em{display:none}
+  #pad-hints{font-size:9px;max-width:92vw}
 }
 @media (prefers-reduced-motion:reduce){.bl-row.run i{animation:none}}
 </style>
@@ -137,6 +163,14 @@
       <div class="meta-line"><span class="lv-chip">LV <b id="level-val">1</b></span><span class="xp-bar"><span id="xp-fill"></span></span><span class="seed-chip"><svg><use href="#i-seed"/></svg><b id="seeds-val">0</b></span></div>
     </div>
   </div>
+
+  <!-- Console-mode readouts (non-interactive) -->
+  <div id="pad-status" aria-hidden="true">
+    <span id="pad-mute"><svg><use href="#i-speaker" id="pad-mute-use"/></svg></span>
+    <span id="pad-music"><svg><use href="#i-music"/></svg></span>
+  </div>
+  <div id="pad-arrow" aria-hidden="true"><svg><use href="#i-arr-swift" id="pad-arrow-use"/></svg><span id="pad-arrow-name">Swift</span><i id="pad-arrow-cd"></i></div>
+  <div id="pad-hints" aria-hidden="true"></div>
 
   <div id="hud-bl">
     <button id="minimap-btn" aria-label="Open world map"><canvas id="minimap" width="150" height="150"></canvas><span class="map-hint"><svg><use href="#i-map"/></svg>M</span></button>
@@ -265,10 +299,11 @@
           <div><h4><svg><use href="#i-mouse"/></svg>Mouse</h4><p><kbd>Move</kbd> steer · <kbd>LMB</kbd>/<kbd>F</kbd> fire · hold <kbd>RMB</kbd> to aim — the mouse then <b>looks</b> while the Veyra flies on · <kbd>Space</kbd>/<kbd>Shift</kbd> flap burst · <kbd>A</kbd>/<kbd>D</kbd>+<kbd>Shift</kbd> barrel roll</p></div>
           <div><h4><svg><use href="#i-keyboard"/></svg>Keys</h4><p><kbd>W</kbd><kbd>S</kbd> climb / dive (pitch is throttle) · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Space</kbd>/<kbd>Shift</kbd> flap · <kbd>R</kbd> surge / roar · <kbd>Q</kbd>/<kbd>1–3</kbd> arrows · <kbd>C</kbd> camera · <kbd>M</kbd> map · <kbd>Esc</kbd> pause</p></div>
           <div><h4><svg><use href="#i-touch"/></svg>Touch</h4><p>Left stick steers · drag right side to look &amp; aim · FLAP / ROLL / SURGE taps · FIRE hold · tap minimap for the world map</p></div>
-          <div><h4><svg><use href="#i-gamepad"/></svg>Gamepad</h4><p><kbd>LS</kbd> steer · <kbd>RS</kbd> look &amp; aim · <kbd>A</kbd> flap burst · <kbd>B</kbd> barrel roll · <kbd>RT</kbd> fire · <kbd>LT</kbd> aim-glide · <kbd>X</kbd> arrow · <kbd>Y</kbd> surge · <kbd>Back</kbd> map · <kbd>Start</kbd> pause</p></div>
+          <div><h4><svg><use href="#i-gamepad"/></svg>Gamepad</h4><p><kbd>LS</kbd> steer · <kbd>RS</kbd> look &amp; aim · <kbd>A</kbd> flap burst · <kbd>B</kbd> barrel roll · <kbd>RT</kbd> fire · <kbd>LT</kbd> aim-glide · <kbd>X</kbd> arrow · <kbd>Y</kbd> surge · <kbd>Back</kbd> map · <kbd>Start</kbd> pause · <kbd>D-↑</kbd> mute</p></div>
         </div>
       </div>
     </div>
+    <div id="pad-pause"><b>Ⓐ</b> Resume &nbsp;·&nbsp; <b>Ⓧ</b> Restart flight &nbsp;·&nbsp; <b>Ⓨ</b> Roost (menu) &nbsp;·&nbsp; <b>Start</b> Resume<br><b>D-↑</b> Mute everything &nbsp;·&nbsp; <b>D-↓</b> Music play / pause</div>
     <footer class="sheet-foot">
       <button class="btn btn-primary" id="btn-resume"><svg><use href="#i-play"/></svg>RESUME</button>
       <button class="btn btn-ghost" id="btn-restart"><svg><use href="#i-restart"/></svg>Restart flight</button>
@@ -355,7 +390,7 @@
    It can only appear when fail() records a real error. */
 (function () {
   'use strict';
-  var BUILD = 'v1.3.0';
+  var BUILD = 'v1.5.0';
   var MIRRORS = [
     { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/three@0.164.1/' },
     { name: 'jsDelivr Fastly', base: 'https://fastly.jsdelivr.net/npm/three@0.164.1/' },
@@ -419,6 +454,7 @@
       'local module reached: ' + (!!window.__veyraLocal),
       'app module reached: ' + (!!window.__veyraBooted),
       'game mode: ' + document.body.dataset.mode,
+      'gamepad: ' + (document.body.classList.contains('gamepad') ? 'yes' : 'no'),
       'styleCss: ' + (css($('loading')).position === 'fixed' ? 'applied' : 'MISSING'),
       'bootCritical: ' + ($('boot-critical') ? 'inline' : 'MISSING'),
       'fatalDisplay: ' + css($('fatal')).display,
@@ -456,13 +492,21 @@
     $('fatal-title').textContent = titles[diag.stage] || 'The sky tore';
     $('fatal-msg').textContent = msgs[diag.stage] || msgs.world;
     $('fatal-detail').textContent = diagnostics();
-    $('fatal-hint').textContent = hint || 'Escape hatches: append ?nosw=1 to bypass the service worker, or ?cdn=1 / ?cdn=2 to force a mirror. Dismiss closes this panel if the world is already flying behind it.';
+    $('fatal-hint').textContent = (hint || 'Escape hatches: append ?nosw=1 to bypass the service worker, or ?cdn=1 / ?cdn=2 to force a mirror.') +
+      (document.body.classList.contains('gamepad') ? ' Gamepad: Ⓐ retry · Ⓑ dismiss · Ⓧ clear cache.' : ' Dismiss closes this panel if the world is already flying behind it.');
     $('btn-fatal-mirror').hidden = diag.stage === 'cap';
     openPanel();
     console.error('[VEYRA] boot failure', diag, err);
   }
   window.__veyraFail = fail;
   window.__veyraStep = step;
+  window.__veyraDismiss = function () { closePanel(); window.__veyraFailed = false; };
+  window.__veyraClear = function () {
+    var jobs = [];
+    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }).catch(function () {}));
+    if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
+    Promise.all(jobs).then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); });
+  };
 
   $('btn-fatal-reload').addEventListener('click', function () { try { sessionStorage.removeItem('veyra.tries'); } catch (e) {} location.reload(); });
   $('btn-fatal-mirror').addEventListener('click', function () {
@@ -471,13 +515,7 @@
     store('veyra.tries', '0');
     location.reload();
   });
-  $('btn-fatal-cache').addEventListener('click', function () {
-    var btn = this; btn.disabled = true; btn.textContent = 'Clearing…';
-    var jobs = [];
-    if (navigator.serviceWorker) jobs.push(navigator.serviceWorker.getRegistrations().then(function (rs) { return Promise.all(rs.map(function (r) { return r.unregister(); })); }).catch(function () {}));
-    if (window.caches) jobs.push(caches.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return caches.delete(k); })); }).catch(function () {}));
-    Promise.all(jobs).then(function () { try { sessionStorage.clear(); } catch (e) {} location.reload(); });
-  });
+  $('btn-fatal-cache').addEventListener('click', function () { this.disabled = true; this.textContent = 'Clearing…'; window.__veyraClear(); });
   $('btn-fatal-copy').addEventListener('click', function () {
     var btn = this, text = diagnostics();
     var done = function () { btn.textContent = 'Copied ✓'; setTimeout(function () { btn.textContent = 'Copy diagnostics'; }, 1800); };
@@ -491,7 +529,7 @@
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, fallback);
     else fallback();
   });
-  $('btn-fatal-dismiss').addEventListener('click', function () { closePanel(); window.__veyraFailed = false; });
+  $('btn-fatal-dismiss').addEventListener('click', function () { window.__veyraDismiss(); });
 
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.getRegistration().then(function (r) {
