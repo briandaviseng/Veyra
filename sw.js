@@ -1,7 +1,7 @@
-/* VEYRA service worker v1.6.0 — shared height field, titan groves, tiled
-   vegetation, island chains, wildlife, reactive night wake.
-   Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.6.0';
+/* VEYRA service worker v1.7.0 — full titan draw, cylinder trunk collision,
+   column healing, console settings panel, island silhouettes, dive momentum,
+   dedicated brake. Purges older caches; SWR for same-origin assets. */
+const VERSION = 'veyra-v1.7.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
