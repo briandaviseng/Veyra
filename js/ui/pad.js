@@ -1,11 +1,13 @@
-// Console-mode HUD: when a gamepad is present all buttons vanish; these are
-// non-interactive readouts + a contextual glyph hint line so nothing is lost.
+// Console-mode HUD: with a gamepad present all buttons vanish; these are
+// non-interactive readouts. The layout rectangle fades away a few seconds
+// after connection (and briefly returns when the context changes).
 import { State, Bus, saveSettings } from '../state.js';
 import { ARROWS } from '../config.js';
 import { Sound } from '../audio.js';
 
 const $ = (id) => document.getElementById(id);
 const ICON = { swift: '#i-arr-swift', burst: '#i-arr-burst', piercer: '#i-arr-pierce' };
+const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
 
 export class PadUI {
   constructor(spotify) {
@@ -19,12 +21,18 @@ export class PadUI {
     this.muteUse = $('pad-mute-use');
     this.musicWrap = $('pad-music');
     this.sig = '';
+    this.hintUntil = 0;
 
     Bus.on('mute', () => this.paintStatus());
     Bus.on('music-state', () => this.paintStatus());
     Bus.on('pad-state', (d) => {
       this.sig = '';
-      if (d.active) Bus.emit('toast', { text: 'Gamepad detected — console mode. On-screen buttons hidden.', cls: 'info' });
+      if (d.active) {
+        this.hintUntil = performance.now() + 6000;
+        Bus.emit('toast', { text: 'Gamepad detected — console mode. On-screen buttons hidden.', cls: 'info' });
+      } else {
+        this.hintUntil = 0;
+      }
       this.paintStatus();
     });
     Bus.on('act-mute', () => this.toggleMute());
@@ -51,9 +59,8 @@ export class PadUI {
   }
 
   hintText() {
-    if (!document.body.classList.contains('gamepad')) return '';
     if (!$('fatal').hidden) return '<b>Ⓐ</b> Retry &nbsp;·&nbsp; <b>Ⓑ</b> Dismiss &nbsp;·&nbsp; <b>Ⓧ</b> Clear cache &amp; reload';
-    if ($('bigmap').classList.contains('open')) return '<b>Back / Ⓑ</b> Close map &nbsp;·&nbsp; <b>LS</b> still flies';
+    if ($('bigmap').classList.contains('open')) return '<b>Back / Ⓑ</b> Close map';
     if ($('howto').classList.contains('open')) return '<b>Ⓑ</b> Close';
     switch (State.mode) {
       case 'menu': return '<b>Ⓐ / Start</b> Take Flight &nbsp;·&nbsp; <b>Ⓧ</b> How to fly &nbsp;·&nbsp; <b>Ⓨ</b> Music &nbsp;·&nbsp; <b>D-↑</b> Mute';
@@ -65,23 +72,23 @@ export class PadUI {
   }
 
   update(dt, gp) {
+    const pad = document.body.classList.contains('gamepad');
     const sig = State.mode + '|' +
       ($('fatal').hidden ? 0 : 1) + '|' +
       ($('bigmap').classList.contains('open') ? 1 : 0) + '|' +
       ($('howto').classList.contains('open') ? 1 : 0) + '|' +
-      (document.body.classList.contains('gamepad') ? 1 : 0);
+      (pad ? 1 : 0);
     if (sig !== this.sig) {
       this.sig = sig;
       this.hints.innerHTML = this.hintText();
+      if (pad) this.hintUntil = performance.now() + (State.mode === 'menu' ? 7000 : 4500);
       this.paintStatus();
     }
-    if (!document.body.classList.contains('gamepad')) return;
+    this.hints.classList.toggle('on', pad && performance.now() < this.hintUntil);
+    if (!pad) return;
     const a = State.arrow;
     this.arrowUse.setAttribute('href', ICON[a] || ICON.swift);
     this.arrowName.textContent = (ARROWS[a] || ARROWS.swift).name;
-    const cd = gp ? clamp01(gp.cd / ARROWS[a].cd) : 0;
-    this.arrowCd.style.transform = `scaleX(${cd})`;
+    this.arrowCd.style.transform = `scaleX(${gp ? clamp01(gp.cd / ARROWS[a].cd) : 0})`;
   }
 }
-
-const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
