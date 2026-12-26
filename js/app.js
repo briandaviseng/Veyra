@@ -203,7 +203,7 @@ function loop(now) {
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { State.fps = frames / fpsT; fpsEMA = fpsEMA * 0.7 + State.fps * 0.3; frames = 0; fpsT = 0; }
 
-  controls.pollGamepad();
+  controls.pollGamepad(dt);
 
   const m = State.mode;
   if (m === 'menu' || m === 'boot' || m === 'loading') gp.updateMenu(dt);

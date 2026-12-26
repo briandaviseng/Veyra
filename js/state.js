@@ -8,7 +8,7 @@ export const Bus = {
 
 export const State = {
   mode: 'boot',
-  timeOfDay: 0.735,
+  timeOfDay: 0.4,
   hp: 100, maxHp: 100, stamina: 100, maxStamina: 100,
   bond: 0, surge: 0,
   score: 0, combo: 0, comboT: 0, kills: 0, seedsGot: 0,
