@@ -1,6 +1,6 @@
-/* VEYRA service worker v1.4.0 — AFOP grade + river bloom fix.
+/* VEYRA service worker v1.5.0 — console mode (gamepad hides all on-screen buttons).
    Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.4.0';
+const VERSION = 'veyra-v1.5.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
@@ -11,7 +11,7 @@ const SHELL = [
   './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
   './js/entities/arrows.js', './js/entities/enemies.js',
   './js/game/controls.js', './js/game/gameplay.js',
-  './js/ui/hud.js', './js/ui/menus.js'
+  './js/ui/hud.js', './js/ui/menus.js', './js/ui/pad.js'
 ];
 
 self.addEventListener('install', (e) => {
