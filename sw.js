@@ -1,13 +1,13 @@
-/* VEYRA service worker v1.2.0 — eight-biome world update.
+/* VEYRA service worker v1.3.0 — Frontiers-style flight model update.
    Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.2.0';
+const VERSION = 'veyra-v1.3.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/app.js', './js/config.js', './js/state.js', './js/audio.js', './js/spotify.js',
   './js/utils/math.js', './js/utils/noise.js', './js/utils/textures.js',
   './js/world/terrain.js', './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
-  './js/world/floating.js', './js/world/world.js',
+  './js/world/floating.js', './js/world/decor.js', './js/world/world.js',
   './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
   './js/entities/arrows.js', './js/entities/enemies.js',
   './js/game/controls.js', './js/game/gameplay.js',
