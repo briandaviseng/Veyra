@@ -1,13 +1,13 @@
-// Floating chains: big islands, link rocks, hanging roots, vine bridges, wide falls.
+// Floating chains. Colliders trace the real silhouette: a landable plateau
+// disc plus the tapered spike — no enclosing sphere, no invisible dome.
 import * as THREE from 'three';
 import { ISLAND_CHAINS } from '../config.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, TAU } from '../utils/math.js';
-import { mergeParts, part } from './tiles.js';
+import { mergeParts } from './tiles.js';
 
 const dummy = new THREE.Object3D();
-const UPV = new THREE.Vector3(0, 1, 0);
 
 export async function buildIslands(scene, yieldFrame) {
   const rng = mulberry32(777);
@@ -91,7 +91,6 @@ export async function buildIslands(scene, yieldFrame) {
       vines.instanceMatrix.needsUpdate = tips.instanceMatrix.needsUpdate = true;
       g.add(vines, tips);
 
-      // Wide falls.
       const nFall = s.r > 150 ? 2 : 1;
       for (let f = 0; f < nFall; f++) {
         const fallH = s.y - 40;
@@ -124,11 +123,10 @@ export async function buildIslands(scene, yieldFrame) {
       }
 
       group.add(g);
-      const col = { pos: new THREE.Vector3(s.x, s.y - s.r * 0.3, s.z), r: s.r * 0.92 };
+      const col = { kind: 'island', x: s.x, z: s.z, y: s.y, r: s.r, top: s.y + s.r * 0.30 };
       colliders.push(col);
       islands.push({ g, baseY: s.y, phase: ci * 2.1 + ii * 1.7, col, r: s.r, x: s.x, z: s.z, y: s.y });
 
-      // Hanging roots below the spike.
       for (let i = 0; i < 10; i++) {
         const a = rng() * TAU, r = s.r * randRange(rng, 0.1, 0.5);
         roots.push({ x: s.x + Math.cos(a) * r, y: s.y - s.r * randRange(rng, 0.8, 1.7), z: s.z + Math.sin(a) * r, len: randRange(rng, 30, 95), tilt: randRange(rng, -0.08, 0.08) });
@@ -136,7 +134,6 @@ export async function buildIslands(scene, yieldFrame) {
       await yieldFrame();
     }
 
-    // Links: small rocks + a sagging vine bridge.
     for (let ii = 0; ii < chain.length - 1; ii++) {
       const A = chain[ii], B = chain[ii + 1];
       const n = 10;
@@ -155,7 +152,6 @@ export async function buildIslands(scene, yieldFrame) {
       const mid = a.clone().lerp(b, 0.5); mid.y -= a.distanceTo(b) * 0.16;
       const q1 = a.clone().lerp(mid, 0.5); q1.y -= 12;
       const q3 = mid.clone().lerp(b, 0.5); q3.y -= 12;
-      const curve = new THREE.CatmullRomCurve3([a, q1, mid, q3, b]);
       const strands = [];
       for (let k = 0; k < 3; k++) {
         const off = new THREE.Vector3(randRange(rng, -5, 5), randRange(rng, -3, 3), randRange(rng, -5, 5));
@@ -165,7 +161,6 @@ export async function buildIslands(scene, yieldFrame) {
       const bridge = new THREE.Mesh(mergeParts(strands), vineMat);
       bridge.frustumCulled = false;
       group.add(bridge);
-      const _ = curve;
     }
   }
 
@@ -195,7 +190,10 @@ export async function buildIslands(scene, yieldFrame) {
       for (const isl of islands) {
         isl.g.position.y = isl.baseY + Math.sin(t * 0.12 + isl.phase) * 5;
         isl.g.rotation.y += dt * 0.002;
-        isl.col.pos.set(isl.g.position.x, isl.g.position.y - isl.r * 0.3, isl.g.position.z);
+        isl.col.x = isl.g.position.x;
+        isl.col.z = isl.g.position.z;
+        isl.col.y = isl.g.position.y;
+        isl.col.top = isl.col.y + isl.r * 0.30;
       }
       linkRocks.forEach((r, i) => {
         dummy.position.set(r.x, r.y + Math.sin(t * 0.18 + r.ph) * 4, r.z);
