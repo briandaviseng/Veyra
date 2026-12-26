@@ -124,13 +124,13 @@ export class Gameplay {
           pos.z = c.z + dz / d * rad;
         }
       } else if (c.kind === 'island') {
-        if (pos.y > c.top + 9 || pos.y < c.y - c.r * 2.2) continue;
+        if (pos.y > c.top + 2.4 || pos.y < c.y - c.r * 2.2) continue;
         const rad = islandRadius(c, pos.y) + (isCamera ? 2 : PAD);
         if (rad <= 0) continue;
         const dx = pos.x - c.x, dz = pos.z - c.z;
         const d2 = dx * dx + dz * dz;
         if (d2 >= rad * rad) continue;
-        if (!isCamera && pos.y > c.top - 2.5) {
+        if (pos.y > c.top - 2.5) {
           pos.y = c.top + 2.4;
         } else {
           const d = Math.sqrt(d2) || 0.0001;
