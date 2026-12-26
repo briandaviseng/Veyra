@@ -3,7 +3,7 @@ import { WORLD, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX, RING_COUNT } fro
 import { State, Bus, addXP, setMode, saveGame, markSave, surgeDur } from '../state.js';
 import { heightAt } from '../world/terrain.js';
 import { Sound } from '../audio.js';
-import { clamp, damp, angleDamp, wrapAngle, lerp, smoothstep, fmtTime, TAU } from '../utils/math.js';
+import { clamp, damp, angleDamp, wrapAngle, fmtTime, TAU } from '../utils/math.js';
 
 const F = new THREE.Vector3(), FC = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
@@ -12,6 +12,16 @@ const RING_IDLE = new THREE.Color(0.15, 0.7, 0.85);
 const RING_NEXT = new THREE.Color(1.6, 1.1, 0.3);
 const RING_DONE = new THREE.Color(0.3, 1.4, 0.6);
 const STREAKS = 26;
+const PAD = 4.5;
+
+// Horizontal radius of an island at a given world height — matches the mesh.
+function islandRadius(c, py) {
+  const dy = py - c.y;
+  if (dy >= -0.05 * c.r) return c.r * 0.97;
+  const orig = -dy / 2.1;
+  if (orig >= c.r) return 0;
+  return Math.sqrt(c.r * c.r - orig * orig) * Math.max(0.06, 1 - 0.85 * orig / c.r);
+}
 
 export class Gameplay {
   constructor(deps) {
@@ -34,7 +44,7 @@ export class Gameplay {
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.hitStop = 0; this.dyingT = 0; this.boundsWarnT = 0; this.healToastT = 0;
     this.menuAngle = 0;
-    this.aiming = false;
+    this.aiming = false; this.braking = false;
 
     this.beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(4, 4, 560, 12, 1, true),
@@ -99,6 +109,42 @@ export class Gameplay {
     return out.set(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt));
   }
 
+  // Solid trunks (tapered cylinders) and island silhouettes.
+  resolveColliders(pos, isCamera) {
+    for (const c of this.world.colliders) {
+      if (c.kind === 'cyl') {
+        if (pos.y < c.y0 - PAD || pos.y > c.y1 + PAD) continue;
+        const t = clamp((pos.y - c.y0) / (c.y1 - c.y0), 0, 1);
+        const rad = c.rTop + (c.rBase - c.rTop) * Math.pow(1 - t, c.curve) + (isCamera ? 2 : PAD);
+        const dx = pos.x - c.x, dz = pos.z - c.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 < rad * rad) {
+          const d = Math.sqrt(d2) || 0.0001;
+          pos.x = c.x + dx / d * rad;
+          pos.z = c.z + dz / d * rad;
+        }
+      } else if (c.kind === 'island') {
+        if (pos.y > c.top + 9 || pos.y < c.y - c.r * 2.2) continue;
+        const rad = islandRadius(c, pos.y) + (isCamera ? 2 : PAD);
+        if (rad <= 0) continue;
+        const dx = pos.x - c.x, dz = pos.z - c.z;
+        const d2 = dx * dx + dz * dz;
+        if (d2 >= rad * rad) continue;
+        if (!isCamera && pos.y > c.top - 2.5) {
+          pos.y = c.top + 2.4;
+        } else {
+          const d = Math.sqrt(d2) || 0.0001;
+          pos.x = c.x + dx / d * rad;
+          pos.z = c.z + dz / d * rad;
+        }
+      } else {
+        V1.copy(pos).sub(c.pos);
+        const d = V1.length(), min = c.r + (isCamera ? 2 : 5);
+        if (d < min && d > 0.01) pos.copy(c.pos).addScaledVector(V1.divideScalar(d), min);
+      }
+    }
+  }
+
   selectArrow(a) {
     if (!State.unlocks[a]) {
       Bus.emit('toast', { text: `${ARROWS[a].name} arrows unlock at bond level ${a === 'burst' ? 2 : 3}`, cls: 'warn' });
@@ -151,12 +197,12 @@ export class Gameplay {
     this.enemies.clearAll(); this.arrows.clear();
     this.invuln = 2;
     this.world.seedsActive = true;
-    document.body.classList.remove('surging', 'low-hp');
+    document.body.classList.remove('surging', 'low-hp', 'braking');
     setMode('playing');
     this.controls.setEnabled(true);
     this.controls.requestLock();
     this.hud.renderSlots();
-    Bus.emit('toast', { text: 'The bond is formed. Tap flap to burst · dive for speed · Back opens the map.', cls: 'success' });
+    Bus.emit('toast', { text: 'Dive and flap for speed · LB / Z brakes to a perch · Back opens the map.', cls: 'success' });
     this.enemies.spawn('wasp', this.player.pos.x - 500, this.player.pos.z + 300);
     this.enemies.spawn('wasp', this.player.pos.x + 600, this.player.pos.z + 200);
   }
@@ -180,7 +226,7 @@ export class Gameplay {
     this.world.seedsActive = false;
     this.controls.setEnabled(false);
     this.controls.exitLock();
-    document.body.classList.remove('surging', 'low-hp');
+    document.body.classList.remove('surging', 'low-hp', 'braking');
     this.player.dead = false; this.player.landed = false;
     saveGame();
     setMode('menu');
@@ -418,15 +464,16 @@ export class Gameplay {
     const h = heightAt(p.pos.x, p.pos.z);
     const floor = Math.max(h, WORLD.waterY - 2) + 2.4;
 
-    // --- flight steering (invertY applies HERE only) ---
     const sens = S.sens;
     const { mx, my } = C.consumeMouse();
     const inv = S.invertY ? -1 : 1;
     this.aiming = C.aim;
+    this.braking = !!C.brake && !p.landed;
     document.body.classList.toggle('aiming', this.aiming);
+    document.body.classList.toggle('braking', this.braking);
+
     if (S.mouseFlight && C.locked) {
       if (this.aiming) {
-        // Aim-look is always natural, never inverted.
         this.look.yaw -= mx * 0.0021 * sens * 0.6;
         this.look.pitch -= my * 0.0017 * sens * 0.6;
         this.look.idle = 0;
@@ -443,7 +490,6 @@ export class Gameplay {
     p.pitch = clamp(p.pitch, -FLIGHT.pitchMax, FLIGHT.pitchMax);
     p.yaw = wrapAngle(p.yaw);
 
-    // --- free look: right stick / touch drag are ALWAYS natural ---
     const L = this.look;
     const lookMul = this.aiming ? 0.55 : 1;
     if (Math.abs(C.lookX) > 0.01 || Math.abs(C.lookY) > 0.01) {
@@ -465,7 +511,9 @@ export class Gameplay {
     L.yaw = clamp(L.yaw, -FLIGHT.lookYawMax, FLIGHT.lookYawMax);
     L.pitch = clamp(L.pitch, -FLIGHT.lookPitchMax, FLIGHT.lookPitchMax);
 
-    // --- flap burst / perch / launch ---
+    const diveF = clamp(-Math.sin(p.pitch), 0, 1);
+
+    // Flap burst / perch / launch — flapping in a dive is worth more.
     const flap = C.consumeFlap();
     if (flap) {
       if (p.landed) {
@@ -478,24 +526,30 @@ export class Gameplay {
         Bus.emit('toast', { text: 'Perched. Flap again (or pull up) to launch.', cls: 'info' });
       } else if (State.stamina >= FLIGHT.flapCost || State.surge > 0) {
         if (State.surge <= 0) State.stamina -= FLIGHT.flapCost;
-        p.speed = Math.min(FLIGHT.max, p.speed + FLIGHT.flapImpulse);
+        p.speed = Math.min(FLIGHT.max, p.speed + FLIGHT.flapImpulse * (1 + diveF * FLIGHT.flapDiveBonus));
         this.flapAnim = 0.45;
-        Sound.flap(1.2);
+        Sound.flap(1.2 + diveF * 0.4);
         this.fx.sparks(this.dragon.wingtips[0], 2, 0x9fe8ff, 4, 1, 0.3);
         this.fx.sparks(this.dragon.wingtips[1], 2, 0x9fe8ff, 4, 1, 0.3);
       }
     }
     if (p.landed && p.pitch > 0.35) { p.landed = false; p.speed = 18; p.pos.y += 2; this.flapAnim = 0.5; Sound.flap(1.2); }
 
-    // --- energy flight ---
+    // Energy flight: gravity along the path, light drag, dedicated brake.
     if (p.landed) {
       p.speed = 0;
       p.pos.y = damp(p.pos.y, floor, 8, dt);
     } else {
       p.speed += -Math.sin(p.pitch) * FLIGHT.diveGrav * dt;
-      const cruise = (this.aiming ? FLIGHT.aimGlide : FLIGHT.base) * (State.surge > 0 ? 1.25 : 1);
-      p.speed = damp(p.speed, cruise, FLIGHT.drag, dt);
+      const cruise = this.braking ? FLIGHT.brakeSpeed : FLIGHT.base * (State.surge > 0 ? 1.25 : 1);
+      const drag = this.braking ? FLIGHT.brakeDrag : FLIGHT.drag * (1 - 0.55 * diveF);
+      p.speed = damp(p.speed, cruise, drag, dt);
       p.speed = clamp(p.speed, FLIGHT.min, FLIGHT.max);
+      if (this.braking && p.speed < 7 && (p.pos.y - floor) < FLIGHT.perchAlt) {
+        p.landed = true; p.speed = 0; p.pitch = 0; p.pos.y = floor;
+        Sound.flap(0.7);
+        Bus.emit('toast', { text: 'Perched. Flap again (or pull up) to launch.', cls: 'info' });
+      }
     }
 
     this.forward(F);
@@ -535,11 +589,8 @@ export class Gameplay {
       }
     }
     if (p.pos.y > WORLD.ceiling) { p.pos.y = WORLD.ceiling; p.pitch = Math.min(p.pitch, 0); }
-    for (const c of this.world.colliders) {
-      V1.copy(p.pos).sub(c.pos);
-      const d = V1.length(), min = c.r + 5;
-      if (d < min && d > 0.01) p.pos.copy(c.pos).addScaledVector(V1.divideScalar(d), min);
-    }
+    this.resolveColliders(p.pos, false);
+
     const r = Math.hypot(p.pos.x, p.pos.z);
     if (r > WORLD.bounds) {
       const toCenter = Math.atan2(-p.pos.x, -p.pos.z);
@@ -551,9 +602,10 @@ export class Gameplay {
       }
     }
 
+    // Aylora mends anywhere in its column — canopy height included.
     for (const t of this.world.spiritTrees) {
       if (t.dimT > 0) continue;
-      if (p.pos.distanceTo(t.pos) < 70) {
+      if (Math.hypot(p.pos.x - t.pos.x, p.pos.z - t.pos.z) < 70) {
         State.hp = Math.min(State.maxHp, State.hp + 6 * dt);
         State.stamina = Math.min(State.maxStamina, State.stamina + 10 * dt);
         if (this.healToastT <= 0 && State.hp < State.maxHp - 1) {
@@ -567,7 +619,7 @@ export class Gameplay {
     this.acquireTarget();
     if (C.fire && this.cd <= 0 && !p.landed) this.fire();
 
-    const dive = clamp(-p.pitch / 0.9, 0, 1) * clamp((p.speed - 45) / 50, 0, 1);
+    const dive = diveF * clamp((p.speed - 45) / 50, 0, 1);
     this.dragon.group.position.copy(p.pos);
     V1.copy(p.pos).add(F);
     this.dragon.group.lookAt(V1);
@@ -575,7 +627,7 @@ export class Gameplay {
     this.dragon.update(dt, {
       speed: p.speed, boost: this.flapAnim > 0, bank: p.bank, pitch: p.pitch,
       surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false,
-      dive, perch: p.landed ? 1 : 0
+      dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0)
     });
     let aimYaw = 0, aimPitch = 0;
     if (this.target) {
@@ -590,7 +642,7 @@ export class Gameplay {
       this.fx.sparks(this.dragon.wingtips[1], 1, 0xffc23d, 2, 1.6, 0.5);
     }
 
-    const streakA = clamp((p.speed - 60) / 35, 0, 0.5);
+    const streakA = clamp((p.speed - 60) / 45, 0, 0.5);
     this.streakMat.opacity = streakA;
     this.streaks.visible = streakA > 0.02;
     if (this.streaks.visible) {
@@ -619,7 +671,7 @@ export class Gameplay {
       if (o.type === 'defend' && o.tree) {
         let drain = 0;
         for (const e of this.enemies.list) {
-          if (e.event && !e.dead && !e.retreat && e.pos.distanceTo(o.tree.pos) < 220) drain += 2.2;
+          if (e.event && !e.dead && !e.retreat && Math.hypot(e.pos.x - o.tree.pos.x, e.pos.z - o.tree.pos.z) < 220) drain += 2.2;
         }
         o.treeHp = Math.max(0, o.treeHp - Math.min(drain, 6.6) * dt);
         o.tree.hp = o.treeHp;
@@ -714,6 +766,7 @@ export class Gameplay {
     V1.copy(p.pos).addScaledVector(FC, -dist).addScaledVector(UP, mode.h);
     const camH = heightAt(V1.x, V1.z) + 2;
     if (V1.y < camH) V1.y = camH;
+    this.resolveColliders(V1, true);
     this.camPos.x = damp(this.camPos.x, V1.x, 6, dt);
     this.camPos.y = damp(this.camPos.y, V1.y, 6, dt);
     this.camPos.z = damp(this.camPos.z, V1.z, 6, dt);
@@ -730,7 +783,7 @@ export class Gameplay {
       this.camera.rotation.z += (Math.random() - 0.5) * this.shake * 0.04;
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    const speedNorm = clamp((p.speed - 7) / 88, 0, 1);
+    const speedNorm = clamp((p.speed - 7) / 100, 0, 1);
     const targetFov = this.aiming ? 46 : 62 + speedNorm * 18 + (this.camMode === 2 ? 6 : 0);
     this.fov = damp(this.fov, targetFov, 5, dt);
     this.camera.fov = this.fov;
@@ -781,11 +834,7 @@ export class Gameplay {
     p.pos.addScaledVector(p.vel, dt);
     const h = heightAt(p.pos.x, p.pos.z);
     if (p.pos.y < h + 34) p.pos.y = h + 34;
-    for (const c of this.world.colliders) {
-      V1.copy(p.pos).sub(c.pos);
-      const d = V1.length(), min = c.r + 14;
-      if (d < min && d > 0.01) p.pos.copy(c.pos).addScaledVector(V1.divideScalar(d), min);
-    }
+    this.resolveColliders(p.pos, false);
     p.bank = damp(p.bank, clamp(wrapAngle(desiredYaw - p.yaw) * 2, -0.6, 0.6), 3, dt);
     this.dragon.group.position.copy(p.pos);
     V1.copy(p.pos).add(F);
@@ -799,6 +848,7 @@ export class Gameplay {
     V1.addScaledVector(V2, side * 15).addScaledVector(UP, 9);
     const camH = heightAt(V1.x, V1.z) + 3;
     if (V1.y < camH) V1.y = camH;
+    this.resolveColliders(V1, true);
     this.camPos.lerp(V1, 1 - Math.exp(-2.5 * dt));
     this.camera.position.copy(this.camPos);
     V2.copy(p.pos).addScaledVector(F, 12);
