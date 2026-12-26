@@ -16,6 +16,7 @@ import { Controls } from './game/controls.js';
 import { Gameplay } from './game/gameplay.js';
 import { HUD } from './ui/hud.js';
 import { Menus } from './ui/menus.js';
+import { PadUI } from './ui/pad.js';
 import { SpotifyDock } from './spotify.js';
 import { Sound } from './audio.js';
 import { clamp } from './utils/math.js';
@@ -30,7 +31,7 @@ const store = {
 
 const canvas = document.getElementById('gl');
 let renderer, scene, camera, composer, bloomPass, useBloom = true;
-let world, dragon, rider, enemies, arrows, fx, controls, gp, hud, menus, spotify;
+let world, dragon, rider, enemies, arrows, fx, controls, gp, hud, menus, spotify, pad;
 let autoDropped = 0, fpsEMA = 60, lowT = 0, saveT = 0, running = false;
 
 function fatal(msg, err) {
@@ -52,7 +53,6 @@ function setupRenderer() {
   camera.position.set(0, 226, -1524);
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  // High threshold + modest strength: bloom accents emissives only, never water fields.
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.5, 0.9);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
@@ -130,6 +130,7 @@ async function init() {
   hud = new HUD(world);
   spotify = new SpotifyDock();
   menus = new Menus(spotify);
+  pad = new PadUI(spotify);
   gp = new Gameplay({ scene, camera, world, dragon, rider, enemies, arrows, fx, controls, hud });
   hud.setGame(gp);
 
@@ -141,7 +142,7 @@ async function init() {
     if (State.mode === 'playing') gp.pause();
     else if (State.mode === 'paused') { menus.closeSheets(); gp.resume(); }
   });
-  Bus.on('lock-lost', () => { if (State.mode === 'playing') gp.pause(); });
+  Bus.on('lock-lost', () => { if (State.mode === 'playing' && !controls.padActive) gp.pause(); });
   Bus.on('ui-setting', ({ k, v }) => {
     State.settings[k] = v;
     saveSettings();
@@ -202,6 +203,8 @@ function loop(now) {
   frames++; fpsT += dt;
   if (fpsT >= 0.5) { State.fps = frames / fpsT; fpsEMA = fpsEMA * 0.7 + State.fps * 0.3; frames = 0; fpsT = 0; }
 
+  controls.pollGamepad();
+
   const m = State.mode;
   if (m === 'menu' || m === 'boot' || m === 'loading') gp.updateMenu(dt);
   else if (m === 'playing' || m === 'dying') gp.update(dt);
@@ -226,6 +229,7 @@ function loop(now) {
   });
 
   hud.frame(dt);
+  pad.update(dt, gp);
 
   saveT += dt;
   if (saveT > 10) { saveT = 0; flushSave(); }
