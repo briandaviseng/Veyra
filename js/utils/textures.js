@@ -60,6 +60,50 @@ export function buildTextures(renderer) {
     }
   });
 
+  TEX.leafCard = canvasTex(256, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    for (let i = 0; i < 520; i++) {
+      const a = rng() * Math.PI * 2, r = Math.sqrt(rng()) * s * 0.45;
+      const k = 0.55 + 0.45 * (i / 520);
+      ctx.fillStyle = `rgb(${(50 + rng() * 60) * k | 0},${(150 + rng() * 90) * k | 0},${(60 + rng() * 55) * k | 0})`;
+      ctx.beginPath();
+      ctx.ellipse(s / 2 + Math.cos(a) * r, s / 2 + Math.sin(a) * r, 8 + rng() * 6, 3 + rng() * 3, rng() * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, { repeat: false });
+
+  TEX.cliff = canvasTex(256, (ctx, s) => {
+    const img = ctx.createImageData(s, s);
+    for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+      const w = fbm(n1, x * 0.018, y * 0.018, 3) * 1.1;
+      const band = Math.sin((y / s) * Math.PI * 10 + w * 4) * 0.5 + 0.5;
+      const bed = Math.sin((y / s) * Math.PI * 30 + w * 9) > 0.86 ? 0.8 : 1;
+      const crack = Math.abs(fbm(n2, x * 0.06, y * 0.014, 3)) < 0.055 ? 0.62 : 1;
+      const v = (0.76 + band * 0.18 + fbm(n3, x * 0.04, y * 0.04, 4) * 0.34 + (hash(x, y) - 0.5) * 0.14) * bed * crack;
+      const i = (y * s + x) * 4;
+      img.data[i] = 186 * v; img.data[i + 1] = 176 * v; img.data[i + 2] = 156 * v; img.data[i + 3] = 255;
+    }
+    ctx.putImageData(img, 0, 0);
+    for (let i = 0; i < 90; i++) {
+      ctx.fillStyle = `rgba(${40 + rng() * 40},${90 + rng() * 60},${35 + rng() * 30},${0.12 + rng() * 0.3})`;
+      ctx.fillRect(rng() * s, rng() * s, 2 + rng() * 5, 3 + rng() * 16);
+    }
+  });
+
+  TEX.drape = canvasTex(256, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    for (let i = 0; i < 26; i++) {
+      let x = s * 0.1 + rng() * s * 0.8;
+      const len = s * (0.35 + rng() * 0.65);
+      for (let y = 0; y < len; y += 4) {
+        x += (rng() - 0.5) * 3;
+        ctx.fillStyle = `rgb(${50 + rng() * 60 | 0},${110 + rng() * 90 | 0},${45 + rng() * 50 | 0})`;
+        ctx.fillRect(x, y, 2, 5);
+        if (rng() < 0.75) { ctx.beginPath(); ctx.ellipse(x + (rng() - 0.5) * 14, y, 5 * (1 - y / len * 0.5), 2.5, rng() * Math.PI, 0, Math.PI * 2); ctx.fill(); }
+      }
+    }
+  }, { repeat: false });
+
   TEX.fern = canvasTex(256, (ctx, s) => {
     ctx.clearRect(0, 0, s, s);
     for (let f = 0; f < 6; f++) {
