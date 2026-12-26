@@ -6,6 +6,8 @@ import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
+import { leafCluster, twoSided } from './flora.js';
+import { rockify } from './rock.js';
 
 const dummy = new THREE.Object3D();
 
@@ -24,7 +26,12 @@ export async function buildIslands(scene, yieldFrame) {
   const barkMat = new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 });
   const vineMat = new THREE.MeshStandardMaterial({ color: 0x19c8b4, emissive: 0x19c8b4, emissiveIntensity: 0.4, roughness: 0.7 });
   const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 2.2) });
-  const rockMat = new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 0.95, flatShading: true });
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), { all: true });
+  const leafMat = twoSided(new THREE.MeshStandardMaterial({ map: TEX.leafCard, color: 0x9be07a, alphaTest: 0.5, roughness: 0.92, emissive: 0x0c2a14, emissiveIntensity: 0.3 }));
+  const drapeMat = new THREE.MeshStandardMaterial({ map: TEX.drape, color: 0xa8e08a, alphaTest: 0.45, roughness: 0.95, emissive: 0x10301a, emissiveIntensity: 0.35, side: THREE.DoubleSide });
+  const tuftGeo = leafCluster(mulberry32(3), 8.5, 7);
+  const drapeCard = new THREE.PlaneGeometry(1, 1); drapeCard.translate(0, -0.5, 0);
+  for (let i = 0; i < drapeCard.attributes.normal.count; i++) drapeCard.attributes.normal.setXYZ(i, 0, 0.2, 1);
 
   const trunkGeo = new THREE.CylinderGeometry(0.4, 0.9, 9, 5, 1, true); trunkGeo.translate(0, 4.5, 0);
   const canopyGeo = new THREE.IcosahedronGeometry(4.6, 0); canopyGeo.scale(1, 0.7, 1);
@@ -59,9 +66,27 @@ export async function buildIslands(scene, yieldFrame) {
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
       geo.computeVertexNormals();
-      const rock = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: TEX.rock, vertexColors: true, roughness: 0.95, flatShading: true }));
+      const rock = new THREE.Mesh(geo, rockMat);
       rock.castShadow = true;
       g.add(rock);
+
+      const tufts = new THREE.InstancedMesh(tuftGeo, leafMat, 60);
+      const hangs = new THREE.InstancedMesh(drapeCard, drapeMat, 70);
+      tufts.frustumCulled = hangs.frustumCulled = false; tufts.castShadow = true;
+      for (let i = 0; i < 60; i++) {
+        const a = rng() * TAU, rim = i >= 36;
+        const r = s.r * (rim ? randRange(rng, 0.86, 1.02) : Math.sqrt(rng()) * 0.85);
+        dummy.position.set(Math.cos(a) * r, s.r * (rim ? randRange(rng, -0.05, 0.24) : 0.32), Math.sin(a) * r);
+        dummy.rotation.set(0, rng() * TAU, 0); dummy.scale.setScalar(s.r / 150 * randRange(rng, 1.0, 2.4));
+        dummy.updateMatrix(); tufts.setMatrixAt(i, dummy.matrix);
+      }
+      for (let i = 0; i < 70; i++) {
+        const a = rng() * TAU, r = s.r * randRange(rng, 0.9, 1.03);
+        dummy.position.set(Math.cos(a) * r, s.r * randRange(rng, -0.1, 0.24), Math.sin(a) * r);
+        dummy.rotation.set(0, Math.PI / 2 - a, 0); dummy.scale.set(randRange(rng, 10, 26), randRange(rng, 0.2, 0.6) * s.r, 1);
+        dummy.updateMatrix(); hangs.setMatrixAt(i, dummy.matrix);
+      }
+      g.add(tufts, hangs);
 
       const topY = s.r * 0.28;
       const nv = 6;

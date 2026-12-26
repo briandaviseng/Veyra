@@ -60,7 +60,7 @@ export function buildWater(scene, heightTex) {
         float dz = (vnoise(p*0.35 + vec2(11.3, 7.7) + vec2(t*0.30, t*0.25)) - 0.5)*0.5
                  + (vnoise(p*0.90 + vec2(3.1, 9.4) - vec2(t*0.45, t*0.35)) - 0.5)*0.3
                  + (n3 - 0.5)*0.12;
-        vec3 n = normalize(vec3(dx, 1.0, dz));
+        vec3 n = normalize(vec3(dx*0.45, 1.0, dz*0.45));
         vec3 view = normalize(cameraPosition - vWorld);
         float fres = pow(1.0 - max(dot(view, n), 0.0), 4.0);
 
@@ -69,7 +69,7 @@ export function buildWater(scene, heightTex) {
         float caust = pow(vnoise(p*1.6 + vec2(t*0.6, t*0.45)), 3.0);
         body += vec3(0.10, 0.16, 0.13) * caust * shallowT * (1.0 - uNight*0.8);
 
-        vec3 col = mix(body, uSky, fres*0.62 + 0.05);
+        vec3 col = mix(body, uSky * vec3(0.42, 0.62, 0.55), fres*0.6 + 0.04);
         vec3 refl = reflect(-normalize(uSunDir), n);
         col += uSunCol * pow(max(dot(refl, view), 0.0), 220.0) * (1.0 - uNight*0.75) * 1.6;
 

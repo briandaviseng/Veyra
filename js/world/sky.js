@@ -10,7 +10,7 @@ const WHITE = new THREE.Color(0xffffff);
 const KEYS = [
   { zen: 0x060b1e, hor: 0x0d1730, sun: 0x9dbcff, fog: 0x08101f, hs: 0x18274c, hg: 0x0a1119, si: 0.42 },
   { zen: 0x1b4a63, hor: 0xff9a63, sun: 0xffc78e, fog: 0x8f6f74, hs: 0x86a6bb, hg: 0x3a3040, si: 1.75 },
-  { zen: 0x2a7f96, hor: 0xcfe6d2, sun: 0xfff0c4, fog: 0xa8cfc6, hs: 0x9fd0cc, hg: 0x2f4436, si: 3.1 },
+  { zen: 0x3d86c6, hor: 0xd4ecea, sun: 0xfff0c4, fog: 0xaecdd0, hs: 0xc4e6ee, hg: 0x55704a, si: 3.3 },
   { zen: 0x33235c, hor: 0xff7440, sun: 0xffa864, fog: 0x83505f, hs: 0x8f639c, hg: 0x2b2036, si: 1.6 }
 ].map(k => ({
   zen: new THREE.Color(k.zen), hor: new THREE.Color(k.hor), sun: new THREE.Color(k.sun),
@@ -155,7 +155,7 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.00024 + night * 0.00015;
+      atmos.fogDensity = 0.00044 - night * 0.00005;
       atmos.exposure = 1.06 - night * 0.16;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;
@@ -168,7 +168,7 @@ export function buildSky(scene) {
       sun.color.copy(kA.sun);
       sun.intensity = kA.si;
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
-      hemi.intensity = lerp(0.55, 0.22, night);
+      hemi.intensity = lerp(1.15, 0.22, night);
       amb.intensity = lerp(0.1, 0.32, night);
       const texel = 520 / sun.shadow.mapSize.x;
       const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;

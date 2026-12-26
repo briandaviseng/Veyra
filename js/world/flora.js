@@ -69,6 +69,48 @@ function scatter(rng, count, test, maxTries = 26) {
   return out;
 }
 
+// Foliage: clumps of crossed quads carrying many small leaves.
+// One set of triangles lit from both sides with the same soft normal.
+export function twoSided(mat) {
+  mat.side = THREE.DoubleSide;
+  const prev = mat.onBeforeCompile, key = mat.customProgramCacheKey.bind(mat);
+  mat.onBeforeCompile = (s, r) => {
+    prev.call(mat, s, r);
+    s.fragmentShader = s.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);');
+  };
+  const k = key();
+  mat.customProgramCacheKey = () => k + '|2s';
+  return mat;
+}
+
+export function leafCluster(rng, R, n) {
+  const pos = [], nor = [], uv = [], idx = [];
+  const v = new THREE.Vector3(), e = new THREE.Euler(), nn = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    const a = i * 2.4, rr = i === 0 ? 0 : R * 0.8 * Math.sqrt(i / (n - 1));
+    const cx = Math.cos(a) * rr, cy = (rng() - 0.45) * R * 0.75, cz = Math.sin(a) * rr;
+    const h = R * (0.42 + rng() * 0.16);
+    for (let q = 0; q < 3; q++) {
+      e.set(q === 2 ? -Math.PI / 2 + (rng() - 0.5) * 0.5 : (rng() - 0.5) * 0.5, q * Math.PI / 2 + rng(), 0, 'YXZ');
+      const base = pos.length / 3;
+      for (const [u, w] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        v.set((u - 0.5) * 2 * h, (w - 0.5) * 2 * h, 0).applyEuler(e);
+        v.x += cx; v.y += cy; v.z += cz;
+        pos.push(v.x, v.y, v.z);
+        nn.set(v.x, v.y + R * 0.7, v.z).normalize();
+        nor.push(nn.x, nn.y, nn.z); uv.push(u, w);
+      }
+      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  return g;
+}
+
 // Titan archetype. Trunk radius profile is shared verbatim with its collider.
 const TITAN_R_TOP = 0.32, TITAN_R_SPAN = 0.95, TITAN_R_CURVE = 2.3;
 function titan(rng, variant) {
@@ -102,14 +144,12 @@ function titan(rng, variant) {
     const start = new THREE.Vector3(Math.cos(a) * baseR * 0.3, y, Math.sin(a) * baseR * 0.3);
     bark.push(part(g, start, q.clone(), s));
     const tip = start.clone().addScaledVector(v, len);
-    const blob = new THREE.IcosahedronGeometry(15 + rng() * 7, 0);
-    blob.scale(1, 0.6, 1);
+    const blob = leafCluster(rng, 15 + rng() * 7, 7);
     leaf.push(part(blob, tip, null, s));
   }
   for (let i = 0; i < 4; i++) {
     const a = (i / 4) * TAU + rng();
-    const blob = new THREE.IcosahedronGeometry(21 + rng() * 9, 0);
-    blob.scale(1, 0.58, 1);
+    const blob = leafCluster(rng, 21 + rng() * 9, 9);
     leaf.push(part(blob, new THREE.Vector3(Math.cos(a) * 13, Ht + rng() * 8, Math.sin(a) * 13), null, s));
   }
   return { bark: mergeParts(bark), leaf: mergeParts(leaf), baseR, Ht };
@@ -145,7 +185,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   }
   const archetypes = [titan(mulberry32(11), 0), titan(mulberry32(22), 1), titan(mulberry32(33), 2)];
   const titanBarkMat = living(new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 }), { wakeColor: 0x2f8f5a, key: 'tbark' });
-  const titanLeafMat = living(new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.92, emissive: 0x082e18, emissiveIntensity: 0.12 }), { wakeColor: 0x63ffd0, key: 'tleaf' });
+  const titanLeafMat = twoSided(living(new THREE.MeshStandardMaterial({ map: TEX.leafCard, alphaTest: 0.5, roughness: 0.92, emissive: 0x082e18, emissiveIntensity: 0.12 }), { wakeColor: 0x63ffd0, key: 'tleaf' }));
   glowMats.push({ mat: titanLeafMat, day: 0.1, night: 0.45 });
   for (let v = 0; v < 3; v++) {
     const list = titanPts.filter(p => p.v === v);
@@ -178,11 +218,11 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 
   // ---------- Canopy groves ----------
   const treePts = scatter(rng, FLORA.canopy, (x, z, h) => {
-    if (h < WORLD.waterY + 2 || h > 235 || slopeAt(x, z) > 0.62) return false;
+    if (h < WORLD.waterY + 2 || h > 370 || slopeAt(x, z) > 0.62) return false;
     return rng() < groveAt(x, z) * BIOMES[biomeAt(x, z)].forest;
   }, 40);
   for (const p of treePts) {
-    p.sc = randRange(rng, 1.0, 2.8);
+    p.sc = randRange(rng, 1.7, 3.6);
     p.rot = rng() * TAU;
     p.cs = randRange(rng, 0.95, 1.35);
     p.ua = rng() * TAU;
@@ -190,19 +230,16 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     p.us = randRange(rng, 0.5, 0.8);
   }
   const trunkGeo = new THREE.CylinderGeometry(0.55, 1.5, 14, 5, 1, true); trunkGeo.translate(0, 7, 0);
-  const canopyGeo = new THREE.IcosahedronGeometry(7.4, 0); canopyGeo.scale(1, 0.72, 1);
+  const canopyGeo = leafCluster(mulberry32(99), 8.5, 6);
   const trunkMat = living(new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 }), { wakeColor: 0x2f8f5a, key: 'bark' });
-  const canopyMat = living(new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.92, emissive: 0x082e18, emissiveIntensity: 0.12 }), { sway: true, wakeColor: 0x63ffd0, key: 'canopy' });
+  const canopyMat = twoSided(living(new THREE.MeshStandardMaterial({ map: TEX.leafCard, alphaTest: 0.5, roughness: 0.92, emissive: 0x082e18, emissiveIntensity: 0.12 }), { sway: true, wakeColor: 0x63ffd0, key: 'canopy' }));
   glowMats.push({ mat: canopyMat, day: 0.1, night: 0.45 });
 
   tiles.add({ geo: trunkGeo, mat: trunkMat, items: treePts, far: 2700, height: 46, castShadow: true,
     place: (d, p) => { d.position.set(p.x, p.h - 0.6, p.z); d.rotation.set(0, p.rot, 0); d.scale.setScalar(p.sc); } });
   tiles.add({ geo: canopyGeo, mat: canopyMat, items: treePts, far: 2700, height: 46, castShadow: true,
-    place: (d, p) => { d.position.set(p.x, p.h + 13.4 * p.sc, p.z); d.rotation.set(0, p.rot, 0); d.scale.setScalar(p.sc * p.cs); },
+    place: (d, p) => { d.position.set(p.x, p.h + 13.4 * p.sc, p.z); d.rotation.set(0, p.rot, 0); if (p.ua < 1.9) d.scale.set(p.sc * p.cs * 1.5, p.sc * p.cs * 0.55, p.sc * p.cs * 1.5); else d.scale.setScalar(p.sc * p.cs); },
     colors: (c, p) => jitter(c.copy(TINTS[p.b]), 0.08) });
-  tiles.add({ geo: canopyGeo, mat: canopyMat, items: treePts, far: 1900, height: 42,
-    place: (d, p) => { d.position.set(p.x + Math.cos(p.ua) * p.ur * p.sc, p.h + 9.6 * p.sc, p.z + Math.sin(p.ua) * p.ur * p.sc); d.rotation.set(0, p.ua, 0); d.scale.setScalar(p.sc * p.us); },
-    colors: (c, p) => jitter(c.copy(TINTS[p.b]).multiplyScalar(0.82), 0.06) });
   for (let i = 0; i < treePts.length; i += 70) {
     const p = treePts[i];
     roosts.push(new THREE.Vector3(p.x, p.h + 13 * p.sc, p.z));
@@ -211,7 +248,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 
   // ---------- Understory ----------
   const underPts = scatter(rng, FLORA.understory, (x, z, h) => {
-    if (h < WORLD.waterY + 2 || h > 220 || slopeAt(x, z) > 0.6) return false;
+    if (h < WORLD.waterY + 2 || h > 350 || slopeAt(x, z) > 0.6) return false;
     const g = groveAt(x, z) * BIOMES[biomeAt(x, z)].forest;
     return g > 0.22 && rng() < 0.85;
   }, 30);
@@ -229,9 +266,9 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     return h > WORLD.waterY + 0.5 && h < 70 && (d < 330 || biomeAt(x, z) === 6);
   });
   for (const p of palmPts) { p.sc = randRange(rng, 0.7, 1.6); p.rot = rng() * TAU; p.tilt = randRange(rng, -0.08, 0.08); }
-  const palmTrunk = new THREE.CylinderGeometry(0.22, 0.5, 18, 5, 1, true); palmTrunk.translate(0, 9, 0);
-  const frondGeo = new THREE.ConeGeometry(4.4, 5, 6); frondGeo.translate(0, 2.5, 0);
-  const frondMat = living(new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.88, emissive: 0x08381e, emissiveIntensity: 0.16 }), { sway: true, wakeColor: 0x63ffd0, key: 'frond' });
+  const palmTrunk = new THREE.CylinderGeometry(0.55, 1.2, 18, 6, 1, true); palmTrunk.translate(0, 9, 0);
+  const frondGeo = leafCluster(mulberry32(5), 5.2, 5); frondGeo.scale(1.2, 0.95, 1.2);
+  const frondMat = twoSided(living(new THREE.MeshStandardMaterial({ map: TEX.leafCard, alphaTest: 0.5, roughness: 0.88, emissive: 0x08381e, emissiveIntensity: 0.16 }), { sway: true, wakeColor: 0x63ffd0, key: 'frond' }));
   glowMats.push({ mat: frondMat, day: 0.12, night: 0.6 });
   tiles.add({ geo: palmTrunk, mat: trunkMat, items: palmPts, far: 1900, height: 32,
     place: (d, p) => { d.position.set(p.x, p.h, p.z); d.rotation.set(p.tilt, p.rot, p.tilt); d.scale.setScalar(p.sc); } });
@@ -255,7 +292,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 
   // ---------- Undergrowth, reeds, water ----------
   const fernPts = scatter(rng, FLORA.ferns, (x, z, h) => {
-    if (h < WORLD.waterY + 0.8 || h > 240 || slopeAt(x, z) > 0.62) return false;
+    if (h < WORLD.waterY + 0.8 || h > 380 || slopeAt(x, z) > 0.62) return false;
     const b = biomeAt(x, z);
     if (b === 5) return rng() < 0.12;
     if (b === 4) return rng() < 0.25;
@@ -447,7 +484,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 
   let elapsed = 0;
   return {
-    group, spiritTrees, colliders, tiles, roosts, giants,
+    group, spiritTrees, colliders, tiles, roosts, giants, titanPts, treePts,
     seeds: {
       list: seeds,
       update(dt, t, playerPos, playing) {

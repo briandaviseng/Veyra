@@ -3,6 +3,7 @@ import { WORLD, SITES, BIOMES, BIOME_SEEDS, riverX } from '../config.js';
 import { makeNoise2D, fbm, ridged } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
 import { TEX } from '../utils/textures.js';
+import { rockify } from './rock.js';
 
 const n1 = makeNoise2D(WORLD.seed);
 const n2 = makeNoise2D(WORLD.seed + 1);
@@ -44,6 +45,18 @@ function biomeHeight(id, x, z) {
   return h;
 }
 
+// Stepped mesas with steep faces, plus canyon walls flanking stretches of river.
+function cliffs(x, z, h) {
+  if (h <= WORLD.waterY - 6) return 0;
+  let keep = 1;
+  for (const list of [SITES.trees, SITES.bases]) for (const s of list) keep = Math.min(keep, smoothstep(150, 300, Math.hypot(x - s.x, z - s.z)));
+  const rd = Math.abs(x - riverX(z));
+  const m = fbm(n4, x * 0.0021 + 31, z * 0.0021 - 12, 3);
+  const mesa = smoothstep(0.04, 0.085, m) * 48 + smoothstep(0.2, 0.235, m) * 55 + smoothstep(0.34, 0.37, m) * 45;
+  const gorge = smoothstep(95, 125, rd) * smoothstep(430, 260, rd) * smoothstep(-0.05, 0.1, fbm(n2, z * 0.0016, x * 0.0004, 2)) * 85;
+  return Math.max(mesa * smoothstep(95, 135, rd), gorge * (0.75 + 0.35 * fbm(n3, x * 0.012, z * 0.012, 2))) * keep;
+}
+
 function rawHeight(x, z, w) {
   const r = Math.sqrt(x * x + z * z);
   let h = lerp(biomeHeight(w.b, x, z), biomeHeight(w.a, x, z), w.t);
@@ -55,6 +68,8 @@ function rawHeight(x, z, w) {
     const dl = Math.sqrt((x - L.x) ** 2 + (z - L.z) ** 2);
     h = lerp(h, -10, smoothstep(L.r, L.r * 0.35, dl));
   }
+  if (h > WORLD.waterY) h = WORLD.waterY + (h - WORLD.waterY) * 1.6;
+  h += cliffs(x, z, h);
   return Math.max(h, -14);
 }
 
@@ -118,7 +133,7 @@ export function biomeWeights(x, z) {
 export function groveAt(x, z) {
   const g = fbm(n4, x * 0.00085, z * 0.00085, 3);
   const d = fbm(n4, x * 0.0055 + 13, z * 0.0055 - 7, 2) * 0.5 + 0.5;
-  let v = smoothstep(-0.14, 0.28, g) * (0.72 + 0.28 * d);
+  let v = smoothstep(-0.34, 0.06, g) * (0.72 + 0.28 * d);
   const rd = Math.abs(x - riverX(z));
   v *= smoothstep(55, 175, rd);
   v += smoothstep(330, 110, rd) * 0.3;
@@ -191,7 +206,7 @@ export function buildTerrain(scene) {
   geo.computeVertexNormals();
   const detail = TEX.detail.clone();
   detail.repeat.set(340, 340); detail.needsUpdate = true;
-  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 0.96, metalness: 0 }));
+  const mesh = new THREE.Mesh(geo, rockify(new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 0.96, metalness: 0 })));
   mesh.receiveShadow = true;
   mesh.castShadow = false; // the field is dense enough that self-shadowing costs more than it reads
   scene.add(mesh);
