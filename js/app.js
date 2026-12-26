@@ -45,14 +45,15 @@ function setupRenderer() {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 1.06;
   renderer.setClearColor(0x060a18);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 9000);
-  camera.position.set(0, 190, -690);
+  camera.position.set(0, 226, -1524);
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.6, 0.6, 0.78);
+  // High threshold + modest strength: bloom accents emissives only, never water fields.
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.5, 0.9);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -215,11 +216,11 @@ function loop(now) {
   const atmos = world.sky.atmos;
   renderer.toneMappingExposure = atmos.exposure;
   const Q = QUALITY[State.settings.quality] || QUALITY.high;
-  bloomPass.strength = (0.5 + atmos.night * 0.55) * (Q.bloomMul || 1);
+  bloomPass.strength = (0.3 + atmos.night * 0.34) * (Q.bloomMul || 1);
 
   const p = gp.player;
   Sound.update(dt, {
-    mode: m, speedNorm: clamp((p.speed - 18) / 90, 0, 1), boost: gp.boosting,
+    mode: m, speedNorm: clamp((p.speed - 4) / 90, 0, 1), boost: gp.flapAnim > 0,
     alt: p.pos.y - Math.max(0, 5.5), overWater: true,
     night: atmos.night, hpFrac: State.hp / State.maxHp
   });
