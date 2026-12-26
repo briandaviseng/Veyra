@@ -10,8 +10,6 @@ export const RING_COUNT = 16;
 
 export const riverX = (z) => 480 * Math.sin(z * 0.00075) + 260 * Math.sin(z * 0.0003 + 2.1);
 
-// Biome ids: 0 rainforest, 1 golden plains, 2 lime steppe, 3 clouded forest,
-// 4 rust canyons, 5 ashen spires, 6 teal wetlands, 7 rose bloom.
 export const BIOMES = [
   { name: 'Kinglor Rainforest', ga: 0x235c2e, gb: 0x2f7a38, rock: 0x4a4e58, tint: 0xffffff, fern: 0x57a83f, base: 16, amp: 34, ridge: 0,   trees: 0.0,  shroom: true },
   { name: 'Golden Upper Plains', ga: 0xc2a13c, gb: 0xd9bc55, rock: 0x8a6f4a, tint: 0xe8d27a, fern: 0xd9bc55, base: 12, amp: 14, ridge: 0,   trees: 0.55, shroom: false },
@@ -23,8 +21,6 @@ export const BIOMES = [
   { name: 'Rose Bloom',          ga: 0xb86a9e, gb: 0xd98fb8, rock: 0x8a5f7a, tint: 0xf2b2d9, fern: 0xf2b2d9, base: 18, amp: 26, ridge: 0,   trees: 0.2,  shroom: true }
 ];
 
-// Art-directed seed points (warped at sample time) — composition follows the reference map:
-// teal south, green islets, lime/gold middle, lavender north, white west, rust east.
 export const BIOME_SEEDS = [
   [-1200,-3000,6],[400,-3300,6],[1800,-2800,6],[-2400,-2600,6],[2600,-3400,6],[-400,-2300,6],
   [-1800,-1900,0],[900,-2000,0],[2200,-1600,0],[-2800,-1200,0],[300,-1300,0],
@@ -76,11 +72,17 @@ export const QUALITY = {
   ultra:  { pr: 2,   bloom: true,  shadow: 4096, flora: 1,    spores: 1,   clouds: 12, fx: 1,    bloomMul: 1.2 }
 };
 
+// Frontiers-style energy flight: pitch is throttle, dives build speed, climbs bleed it.
 export const FLIGHT = {
-  base: 40, boostAdd: 46, min: 20, max: 132,
-  turn: 1.55, pitchRate: 1.15, pitchMax: 0.85, bankMax: 0.9,
-  boostDrain: 16, stamRegen: 12, boostRegenDelay: 0.8,
-  lookRate: 2.5, lookPitchRate: 1.9, lookYawMax: 2.8, lookPitchMax: 1.15, lookRecenter: 0.9
+  base: 26, min: 4, max: 95,
+  flapImpulse: 16, flapCost: 7,
+  turn: 1.6, pitchRate: 1.2, pitchMax: 1.05, bankMax: 1.0,
+  stamRegen: 12,
+  diveGrav: 40, drag: 0.5,
+  aimGlide: 11,
+  rollTime: 0.7, rollCd: 1.5,
+  perchSpeed: 10, perchAlt: 4.5,
+  lookRate: 2.6, lookPitchRate: 2.0, lookYawMax: 2.9, lookPitchMax: 1.2, lookRecenter: 0.9
 };
 
 export const ARROWS = {
@@ -101,19 +103,19 @@ export const XP = { wasp: 45, rig: 70, drill: 160, seed: 12, event: 180, trial: 
 export const SPOTIFY_DEFAULT = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ';
 
 export const FIELD_NOTES = [
-  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'TOP 132 km/h', 'BOND ∞'] },
+  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. Tap flap to burst, dive to gather speed, pull up to spend it climbing.', stats: ['SPAN 15 m', 'DIVE 340 km/h', 'BOND ∞'] },
   { kind: 'FIELD NOTE · THE LAND', name: 'Eight Biomes', body: 'Teal reef-wetlands in the south, emerald rainforest islets, lime steppe and golden plains, lavender cloud-forest north, rust canyons east, ashen snow-spires west — and rose bloom pockets where the light pools.', stats: ['8.4 km²', '8 BIOMES', '10 SPIRES'] },
   { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light and wounds close. When raiders gather beneath one, its glow begins to fade — answer quickly.', stats: ['HEAL AURA 70 m', 'TENDRILS 60', 'AGE ???'] },
-  { kind: 'FIELD NOTE · THREAT', name: 'Wasp Gunship', body: 'Harvester rotorcraft. They lead their tracers — bank hard when the bolts glow, or swing the right stick and shoot them out of the sky without turning.', stats: ['HP 3', 'TRACERS 8 dmg', 'ORBIT 70–110 m'] },
+  { kind: 'FIELD NOTE · THREAT', name: 'Wasp Gunship', body: 'Harvester rotorcraft. They lead their tracers — barrel-roll through the burst, or swing the right stick and shoot them out of the sky without turning.', stats: ['HP 3', 'TRACERS 8 dmg', 'ORBIT 70–110 m'] },
   { kind: 'FIELD NOTE · THE SKY', name: 'Vayu the Wanderer', body: 'The banded gas giant that Lumara orbits. It hangs in the sky day and night, storm-eye open. The floating spires drift in its pull like slow breath.', stats: ['ALWAYS WATCHING', 'STORM EYE', 'TIDE OF STONE'] }
 ];
 
 export const LOAD_TIPS = [
-  'Right stick (or drag the right side) looks around mid-flight — aim without turning.',
-  'Hold aim and the camera stays where you put it. Release and it drifts back to the tail.',
-  'The wetlands south are drowned forest — lily pads mark the shallow channels.',
-  'Rust canyons terrace like steps. Dive the strata, pull up before the wall.',
-  'Ashen spires wear snow above 240 m. The gold plains below are raider country.',
-  'At night, Lumara breathes in color. Your wings remember it.',
-  'Sixteen rings follow the river now. The trial is longer — boost between gates.'
+  'Tap flap (Space / A) for bursts of speed — spam it like a wingbeat, it costs stamina.',
+  'Diving builds speed like gravity. Pull up hard to trade it for a zoom climb.',
+  'Pull back and bleed speed to a hover — hold aim to air-brake into a bow glide.',
+  'A/D + Shift (or B / ROLL) barrel-rolls through tracer fire with brief immunity.',
+  'Slow and low? Press flap to perch. Flap again to launch.',
+  'Back / Select opens the living map mid-flight.',
+  'At night, Lumara breathes in color. Your wings remember it.'
 ];
