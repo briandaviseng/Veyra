@@ -6,11 +6,12 @@ import { clamp, lerp, smoothstep, TAU } from '../utils/math.js';
 
 const WHITE = new THREE.Color(0xffffff);
 
+// Warmer key, cooler fill, stronger aerial perspective.
 const KEYS = [
-  { zen: 0x070d24, hor: 0x101b3a, sun: 0x8fb4ff, fog: 0x0a1228, hs: 0x1b2c55, hg: 0x0c1420, si: 0.5 },
-  { zen: 0x1d4d66, hor: 0xff8f5e, sun: 0xffc08a, fog: 0x8a6a72, hs: 0x7fa0b8, hg: 0x3a2f44, si: 1.6 },
-  { zen: 0x2f8fa3, hor: 0xbfe8d8, sun: 0xfff2cf, fog: 0x9fd4cf, hs: 0x9fd8d4, hg: 0x33473f, si: 2.8 },
-  { zen: 0x35245e, hor: 0xff6a3d, sun: 0xff9e5a, fog: 0x7c4a5e, hs: 0x8a5f9e, hg: 0x2c2038, si: 1.5 }
+  { zen: 0x060b1e, hor: 0x0d1730, sun: 0x9dbcff, fog: 0x08101f, hs: 0x18274c, hg: 0x0a1119, si: 0.42 },
+  { zen: 0x1b4a63, hor: 0xff9a63, sun: 0xffc78e, fog: 0x8f6f74, hs: 0x86a6bb, hg: 0x3a3040, si: 1.75 },
+  { zen: 0x2a7f96, hor: 0xcfe6d2, sun: 0xfff0c4, fog: 0xa8cfc6, hs: 0x9fd0cc, hg: 0x2f4436, si: 3.1 },
+  { zen: 0x33235c, hor: 0xff7440, sun: 0xffa864, fog: 0x83505f, hs: 0x8f639c, hg: 0x2b2036, si: 1.6 }
 ].map(k => ({
   zen: new THREE.Color(k.zen), hor: new THREE.Color(k.hor), sun: new THREE.Color(k.sun),
   fog: new THREE.Color(k.fog), hs: new THREE.Color(k.hs), hg: new THREE.Color(k.hg), si: k.si
@@ -38,19 +39,19 @@ export function buildSky(scene) {
         void main(){
           vec3 dir = normalize(vPos);
           float el = dir.y;
-          vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.5, el));
+          vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.55, el));
           float sd = max(dot(dir, normalize(uSunDir)), 0.0);
-          col += uSunCol * (pow(sd, 900.0)*3.0 + pow(sd, 18.0)*0.35*(1.0 - uNight*0.7));
+          col += uSunCol * (pow(sd, 1200.0)*2.4 + pow(sd, 22.0)*0.28*(1.0 - uNight*0.7));
           vec3 cell = floor(dir * 380.0);
           float h = hash3(cell);
           float star = smoothstep(0.9975, 1.0, h) * uNight * smoothstep(0.0, 0.25, el);
-          col += vec3(0.8, 0.9, 1.0) * star * (0.55 + 0.45*sin(uTime*3.0 + h*40.0));
+          col += vec3(0.8, 0.9, 1.0) * star * (0.5 + 0.4*sin(uTime*3.0 + h*40.0));
           float band = sin(dir.x*3.0 + uTime*0.15 + sin(dir.z*2.0 + uTime*0.1)*1.5);
           float mask = smoothstep(0.12, 0.42, el) * smoothstep(0.9, 0.5, el);
           float a = smoothstep(0.5, 0.95, band) * mask * uNight;
           vec3 aur = mix(vec3(0.2,1.0,0.7), vec3(1.0,0.25,0.85), sin(dir.z*4.0 + uTime*0.2)*0.5+0.5);
-          col += aur * a * 0.33;
-          col = mix(col, uHorizon, smoothstep(0.12, -0.05, el)*0.6);
+          col += aur * a * 0.26;
+          col = mix(col, uHorizon, smoothstep(0.14, -0.05, el)*0.65);
           gl_FragColor = vec4(col, 1.0);
         }`
     })
@@ -61,7 +62,7 @@ export function buildSky(scene) {
   const giantDir = new THREE.Vector3(0.45, 0.3, 0.85).normalize();
   const giant = new THREE.Mesh(
     new THREE.SphereGeometry(950, 48, 32),
-    new THREE.MeshStandardMaterial({ map: TEX.giant, emissive: 0xffffff, emissiveMap: TEX.giant, emissiveIntensity: 0.32, roughness: 1, fog: false })
+    new THREE.MeshStandardMaterial({ map: TEX.giant, emissive: 0xffffff, emissiveMap: TEX.giant, emissiveIntensity: 0.26, roughness: 1, fog: false })
   );
   giant.position.copy(giantDir).multiplyScalar(5200);
   giant.rotation.z = 0.35;
@@ -75,13 +76,13 @@ export function buildSky(scene) {
   const ringTex = new THREE.CanvasTexture(ringTexC);
   const gRing = new THREE.Mesh(
     new THREE.RingGeometry(1250, 1950, 96, 1),
-    new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, opacity: 0.55, fog: false, depthWrite: false })
+    new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, opacity: 0.45, fog: false, depthWrite: false })
   );
   gRing.position.copy(giant.position);
   gRing.rotation.set(1.35, 0.3, 0.2);
   group.add(gRing);
 
-  const moonMat = new THREE.MeshStandardMaterial({ color: 0xb8b4d8, emissive: 0x8a86b8, emissiveIntensity: 0.25, roughness: 1, fog: false });
+  const moonMat = new THREE.MeshStandardMaterial({ color: 0xb8b4d8, emissive: 0x8a86b8, emissiveIntensity: 0.2, roughness: 1, fog: false });
   const moon1 = new THREE.Mesh(new THREE.SphereGeometry(120, 20, 14), moonMat);
   moon1.position.set(-0.7, 0.45, 0.3).normalize().multiplyScalar(5600);
   const moon2 = new THREE.Mesh(new THREE.SphereGeometry(70, 16, 12), moonMat);
@@ -89,7 +90,7 @@ export function buildSky(scene) {
   group.add(moon1, moon2);
 
   const clouds = [];
-  const cloudMat = new THREE.SpriteMaterial({ map: TEX.cloud, transparent: true, opacity: 0.32, depthWrite: false, fog: false });
+  const cloudMat = new THREE.SpriteMaterial({ map: TEX.cloud, transparent: true, opacity: 0.3, depthWrite: false, fog: false });
   for (let i = 0; i < 12; i++) {
     const sp = new THREE.Sprite(cloudMat.clone());
     const a = (i / 12) * TAU;
@@ -100,7 +101,7 @@ export function buildSky(scene) {
     group.add(sp); clouds.push(sp);
   }
 
-  const sun = new THREE.DirectionalLight(0xfff2cf, 2.6);
+  const sun = new THREE.DirectionalLight(0xfff0c4, 3.1);
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   sun.shadow.camera.left = -260; sun.shadow.camera.right = 260;
@@ -109,17 +110,17 @@ export function buildSky(scene) {
   sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.5;
   scene.add(sun); scene.add(sun.target);
-  const hemi = new THREE.HemisphereLight(0x9fd8d4, 0x33473f, 0.7);
+  const hemi = new THREE.HemisphereLight(0x9fd0cc, 0x2f4436, 0.55);
   scene.add(hemi);
-  const amb = new THREE.AmbientLight(0x16204a, 0.2);
+  const amb = new THREE.AmbientLight(0x141d40, 0.1);
   scene.add(amb);
 
-  scene.fog = new THREE.FogExp2(0x9fd4cf, 0.00028);
+  scene.fog = new THREE.FogExp2(0xa8cfc6, 0.00026);
 
   const atmos = {
     night: 0, sunDir: new THREE.Vector3(0, 1, 0), lightDir: new THREE.Vector3(0, 1, 0),
     fogColor: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(),
-    sunCol: new THREE.Color(), fogDensity: 0.00028, exposure: 1.05
+    sunCol: new THREE.Color(), fogDensity: 0.00026, exposure: 1.06
   };
   const kA = { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color(), si: 1 };
   const moonDir = new THREE.Vector3();
@@ -154,8 +155,8 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.00026 + night * 0.00016;
-      atmos.exposure = 1.1 - night * 0.25;
+      atmos.fogDensity = 0.00024 + night * 0.00015;
+      atmos.exposure = 1.06 - night * 0.16;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;
       uniforms.uZenith.value.copy(kA.zen);
@@ -167,8 +168,8 @@ export function buildSky(scene) {
       sun.color.copy(kA.sun);
       sun.intensity = kA.si;
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
-      hemi.intensity = lerp(0.7, 0.3, night);
-      amb.intensity = lerp(0.15, 0.5, night);
+      hemi.intensity = lerp(0.55, 0.22, night);
+      amb.intensity = lerp(0.1, 0.32, night);
       const texel = 520 / sun.shadow.mapSize.x;
       const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
       sun.position.set(fx + atmos.lightDir.x * 700, focus.y + atmos.lightDir.y * 700, fz + atmos.lightDir.z * 700);
@@ -178,7 +179,7 @@ export function buildSky(scene) {
         const c = clouds[i];
         c.position.x += dt * 2.6;
         if (c.position.x > 6400) c.position.x = -6400;
-        c.material.opacity = lerp(0.32, 0.1, night);
+        c.material.opacity = lerp(0.3, 0.09, night);
         c.material.color.copy(kA.hor).lerp(WHITE, 0.5);
       }
       giant.rotation.y += dt * 0.004;
