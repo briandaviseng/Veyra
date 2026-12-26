@@ -15,10 +15,9 @@ const LAKES = [
   { x: -2600, z: 1200, r: 300 }, { x: 2400, z: 2200, r: 340 }
 ];
 
-// Domain-warped nearest-seed biome lookup with a soft blend to the runner-up.
 export function biomeWeights(x, z) {
-  const wx = x + fbm(nw, x * 0.0006, z * 0.0006, 2) * 300;
-  const wz = z + fbm(nw, z * 0.0006 + 40, x * 0.0006 - 17, 2) * 300;
+  const wx = x + fbm(nw, x * 0.0006, z * 0.0006, 2) * 340;
+  const wz = z + fbm(nw, z * 0.0006 + 40, x * 0.0006 - 17, 2) * 340;
   let d1 = 1e18, d2 = 1e18, i1 = 0, i2 = 0;
   for (let i = 0; i < BIOME_SEEDS.length; i++) {
     const s = BIOME_SEEDS[i];
@@ -28,7 +27,7 @@ export function biomeWeights(x, z) {
     else if (d < d2) { d2 = d; i2 = i; }
   }
   const edge = Math.sqrt(d2) - Math.sqrt(d1);
-  const t = smoothstep(0, 260, edge); // 0 at boundary → 0.5 mix, 1 deep inside
+  const t = smoothstep(0, 420, edge); // wide, organic ecotones
   return { a: BIOME_SEEDS[i1][2], b: BIOME_SEEDS[i2][2], t: 0.5 + t * 0.5 };
 }
 export function biomeAt(x, z) { return biomeWeights(x, z).a; }
@@ -50,6 +49,7 @@ export function heightAt(x, z) {
   const w = biomeWeights(x, z);
   let h = lerp(biomeHeight(w.b, x, z), biomeHeight(w.a, x, z), w.t);
   h += fbm(n2, x * 0.006, z * 0.006, 3) * 6;
+  h += fbm(n3, x * 0.021, z * 0.021, 2) * 1.8; // fine ground relief
   const rim = smoothstep(WORLD.half * 0.62, WORLD.half * 0.97, r);
   h += ridged(n3, x * 0.0012 + 9, z * 0.0012 - 4, 4) * 500 * rim;
   const d = Math.abs(x - riverX(z));
@@ -74,9 +74,10 @@ export function forestMask(x, z) {
 }
 
 const C = {
-  deep: new THREE.Color(0x0e4a4a), shallow: new THREE.Color(0x2fa8b8),
-  beach: new THREE.Color(0x9a8f62), snow: new THREE.Color(0xeef2f5),
-  scorch: new THREE.Color(0x241d20), riverGrass: new THREE.Color(0x1d6b46)
+  deep: new THREE.Color(0x0b3a3c), shallow: new THREE.Color(0x2fa89a),
+  silt: new THREE.Color(0x4e5236), beach: new THREE.Color(0x9a8f62),
+  snow: new THREE.Color(0xeef2f5), scorch: new THREE.Color(0x241d20),
+  riverGrass: new THREE.Color(0x1d6b46), moss: new THREE.Color(0x2f6b34)
 };
 const GA = BIOMES.map(b => new THREE.Color(b.ga));
 const GB = BIOMES.map(b => new THREE.Color(b.gb));
@@ -85,33 +86,48 @@ const tmpA = new THREE.Color(), tmpB = new THREE.Color();
 
 export function biomeColor(h, slope, x, z, out) {
   const w = biomeWeights(x, z);
-  const v = fbm(n2, x * 0.01, z * 0.01, 2) * 0.5 + 0.5;
+  // Multi-scale mottling reads as ground cover rather than flat polygons.
+  const macro = fbm(n2, x * 0.0035, z * 0.0035, 3) * 0.5 + 0.5;
+  const micro = fbm(n3, x * 0.035, z * 0.035, 2) * 0.5 + 0.5;
+  const v = clamp(macro * 0.65 + micro * 0.35, 0, 1);
   tmpA.lerpColors(GA[w.a], GB[w.a], v);
   tmpB.lerpColors(GA[w.b], GB[w.b], v);
   out.lerpColors(tmpB, tmpA, w.t);
-  if (h < WORLD.waterY - 3) out.lerp(C.deep, 0.85);
-  else if (h < WORLD.waterY) out.lerp(C.shallow, smoothstep(WORLD.waterY, WORLD.waterY - 3, h) * 0.7);
-  else if (h < WORLD.waterY + 3) out.lerp(C.beach, smoothstep(WORLD.waterY + 3, WORLD.waterY, h) * 0.8);
-  if (slope > 0.55) {
+
+  // Moss creeps across gentle ground.
+  if (slope < 0.35 && h > WORLD.waterY + 1) out.lerp(C.moss, smoothstep(0.35, 0.05, slope) * 0.22 * v);
+
+  if (h < WORLD.waterY - 3) out.lerp(C.deep, 0.88);
+  else if (h < WORLD.waterY) out.lerp(C.shallow, smoothstep(WORLD.waterY, WORLD.waterY - 3, h) * 0.65);
+  else if (h < WORLD.waterY + 1.2) out.lerp(C.silt, smoothstep(WORLD.waterY + 1.2, WORLD.waterY, h) * 0.85);
+  else if (h < WORLD.waterY + 3.4) out.lerp(C.beach, smoothstep(WORLD.waterY + 3.4, WORLD.waterY + 1.2, h) * 0.7);
+
+  if (slope > 0.5) {
     tmpA.lerpColors(RK[w.a], RK[w.b], 1 - w.t);
-    out.lerp(tmpA, smoothstep(0.55, 0.85, slope));
+    const strata = 0.85 + 0.15 * Math.sin(h * 0.42 + micro * 2.0);
+    tmpA.multiplyScalar(strata);
+    out.lerp(tmpA, smoothstep(0.5, 0.85, slope));
   }
   const snowLine = BIOMES[w.a].snow || 380;
-  if (h > snowLine) out.lerp(C.snow, smoothstep(snowLine, snowLine + 90, h));
+  if (h > snowLine) out.lerp(C.snow, smoothstep(snowLine, snowLine + 90, h) * (0.7 + 0.3 * micro));
+
   const d = Math.abs(x - riverX(z));
-  if (h > WORLD.waterY && h < 90) out.lerp(C.riverGrass, smoothstep(360, 90, d) * 0.35);
+  if (h > WORLD.waterY && h < 90) out.lerp(C.riverGrass, smoothstep(360, 90, d) * 0.32);
+
   for (const b of SITES.bases) {
     const db = Math.sqrt((x - b.x) ** 2 + (z - b.z) ** 2);
     if (db < 110) out.lerp(C.scorch, smoothstep(110, 40, db) * 0.9);
   }
-  const j = 1 + fbm(n3, x * 0.05, z * 0.05, 1) * 0.07;
+
+  // Crevice shading + gentle per-patch value break-up.
+  const ao = 1 - 0.2 * smoothstep(0.25, 0.95, slope) - 0.06 * (1 - micro);
+  const j = ao * (1 + fbm(n3, x * 0.05, z * 0.05, 1) * 0.06);
   out.r = clamp(out.r * j, 0, 1); out.g = clamp(out.g * j, 0, 1); out.b = clamp(out.b * j, 0, 1);
   return out;
 }
 
 export function buildTerrain(scene) {
   const seg = 256, N = seg + 1, step = WORLD.size / seg;
-  // Height grid first — colors reuse neighbor slopes instead of 4 extra samples.
   const grid = new Float32Array(N * N);
   for (let iy = 0; iy < N; iy++) for (let ix = 0; ix < N; ix++) {
     grid[iy * N + ix] = heightAt(-WORLD.half + ix * step, -WORLD.half + iy * step);
@@ -135,7 +151,7 @@ export function buildTerrain(scene) {
   geo.computeVertexNormals();
   const detail = TEX.detail.clone();
   detail.repeat.set(320, 320); detail.needsUpdate = true;
-  const mat = new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 0.95, metalness: 0 });
+  const mat = new THREE.MeshStandardMaterial({ map: detail, vertexColors: true, roughness: 0.96, metalness: 0 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.receiveShadow = true; mesh.castShadow = true;
   scene.add(mesh);
@@ -163,7 +179,7 @@ export function buildTerrain(scene) {
     const h = heightAt(x, z);
     biomeColor(h, 0.3, x, z, col);
     let r = col.r, g = col.g, b = col.b;
-    if (h < WORLD.waterY) { r = 0.09; g = 0.45 + (WORLD.waterY - h) * 0.012; b = 0.55; }
+    if (h < WORLD.waterY) { r = 0.06; g = 0.4 + (WORLD.waterY - h) * 0.012; b = 0.48; }
     const k = (j * MS + i) * 4;
     img.data[k] = r * 255; img.data[k + 1] = g * 255; img.data[k + 2] = b * 255; img.data[k + 3] = 255;
   }
