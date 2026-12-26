@@ -4,8 +4,8 @@ export const WORLD = {
   bounds: 3900, ceiling: 900,
   dayLength: 300,
   seed: 1337,
-  fieldSeg: 512,   // height field resolution — mesh and heightAt share this exactly
-  tile: 600        // vegetation culling tile size
+  fieldSeg: 512,
+  tile: 600
 };
 
 export const RING_COUNT = 16;
@@ -34,7 +34,6 @@ export const BIOME_SEEDS = [
   [-3300,600,5],[-3500,-800,5],[-2800,2200,5],[-3600,3000,5]
 ];
 
-// Floating islands now arrive in chains; links get rocks, roots and vine bridges.
 export const ISLAND_CHAINS = [
   [
     { x: -2600, z: -2400, y: 400, r: 190 },
@@ -80,7 +79,6 @@ export const SITES = {
   islands: ISLANDS
 };
 
-// Vegetation budget. Tiling culls the off-screen share of this.
 export const FLORA = {
   giants: 84,
   canopy: 34000,
@@ -102,15 +100,16 @@ export const QUALITY = {
   ultra:  { pr: 2,   bloom: true,  shadow: 4096, flora: 1,    spores: 1,   clouds: 12, fx: 1,    bloomMul: 1.2 }
 };
 
+// Pitch is throttle. Dives build and KEEP speed; brake is its own control.
 export const FLIGHT = {
-  base: 26, min: 4, max: 95,
-  flapImpulse: 16, flapCost: 7,
+  base: 26, min: 2.5, max: 108,
+  flapImpulse: 16, flapCost: 7, flapDiveBonus: 0.95,
   turn: 1.6, pitchRate: 1.2, pitchMax: 1.05, bankMax: 1.0,
   stamRegen: 12,
-  diveGrav: 40, drag: 0.5,
-  aimGlide: 11,
+  diveGrav: 52, drag: 0.22,
+  brakeSpeed: 3.2, brakeDrag: 1.7,
   rollTime: 0.7, rollCd: 1.5,
-  perchSpeed: 10, perchAlt: 4.5,
+  perchSpeed: 10, perchAlt: 5.5,
   lookRate: 2.6, lookPitchRate: 2.0, lookYawMax: 2.9, lookPitchMax: 1.2, lookRecenter: 0.9
 };
 
@@ -132,19 +131,19 @@ export const XP = { wasp: 45, rig: 70, drill: 160, seed: 12, event: 180, trial: 
 export const SPOTIFY_DEFAULT = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ';
 
 export const FIELD_NOTES = [
-  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 340 km/h', 'BOND ∞'] },
+  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 390 km/h', 'BOND ∞'] },
   { kind: 'FIELD NOTE · THE LAND', name: 'Titan Grove', body: 'Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The rivers and gorges beneath them are the old flight lanes.', stats: ['150 m TITANS', '8 BIOMES', '13 SPIRES'] },
-  { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light and wounds close. When raiders gather beneath one, its glow begins to fade — answer quickly.', stats: ['HEAL AURA 70 m', 'TENDRILS 72', 'AGE ???'] },
+  { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light — anywhere in the column, canopy included — and wounds close.', stats: ['HEAL COLUMN 70 m', 'TENDRILS 72', 'AGE ???'] },
   { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Grazing herds break and run when you swoop low and fast. Roosting flocks burst out of the canopy in a single sheet of wings. Neither is prey — they are the world noticing you.', stats: ['10 HERDS', '12 FLOCKS', 'SKITTISH'] },
   { kind: 'FIELD NOTE · THE SKY', name: 'Vayu the Wanderer', body: 'The banded gas giant that Lumara orbits. It hangs in the sky day and night, storm-eye open. The floating spires drift in its pull like slow breath.', stats: ['ALWAYS WATCHING', 'STORM EYE', 'TIDE OF STONE'] }
 ];
 
 export const LOAD_TIPS = [
-  'The forest is grown on the same height field you fly over — nothing floats, nothing sinks.',
-  'Titan hometrees reach 150 m. Their limbs are open — thread them.',
-  'Rivers and gorges are lanes. The canopy closes over everything else.',
-  'Swoop low and fast over a clearing and the herd will break.',
-  'Pass close above the canopy at speed and roosting flocks burst out.',
-  'At night the water and the leaves light up in your wake.',
-  'Vine bridges link the floating chains. Fly under them.'
+  'Dive to build speed and keep it — then flap on the way down for a bigger burst.',
+  'Brake (LB / Z) drags you to a hover. Hold it near the ground and you perch.',
+  'Aim (LT / RMB) only zooms and frees the look — it no longer brakes you.',
+  'Titan trunks are solid all the way up. Their limbs are not — thread them.',
+  'Circle an Aylora at canopy height and it still mends you.',
+  'Back / Select opens settings from the menu or the pause screen.',
+  'At night the water and the leaves light up in your wake.'
 ];
