@@ -1,6 +1,7 @@
-/* VEYRA service worker v1.5.0 — console mode (gamepad hides all on-screen buttons).
+/* VEYRA service worker v1.5.1 — natural right-stick look, persistent minimap,
+   corrected map handedness, auto-hiding gamepad layout card.
    Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.5.0';
+const VERSION = 'veyra-v1.5.1';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
