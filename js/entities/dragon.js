@@ -27,7 +27,6 @@ export class Dragon {
       emissive: 0xffffff, emissiveMap: TEX.skinGlow, emissiveIntensity: 0.15
     });
     this.skinMat = skinMat;
-    // Crimson head / jaw — reference ikran coloration.
     const headMat = new THREE.MeshStandardMaterial({
       map: TEX.skinHead, roughness: 0.5, metalness: 0.05,
       emissive: 0xffffff, emissiveMap: TEX.skinGlow, emissiveIntensity: 0.15
@@ -156,6 +155,7 @@ export class Dragon {
       parent.add(fin);
     }
 
+    this.legs = [];
     for (const sx of [-1, 1]) {
       const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.26, 1.2, 6), skinMat);
       thigh.position.set(sx * 0.55, -0.5, 1.7); thigh.rotation.x = 0.9;
@@ -163,6 +163,7 @@ export class Dragon {
       const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 1, 6), skinMat);
       shin.position.set(sx * 0.55, -0.85, 2.3); shin.rotation.x = -0.7;
       this.group.add(shin);
+      this.legs.push({ thigh, shin, sx });
       for (let c = 0; c < 3; c++) {
         const claw = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.35, 4), hornMat);
         claw.position.set(sx * (0.45 + c * 0.1), -1.1, 2.75);
@@ -188,13 +189,16 @@ export class Dragon {
   headPos(out) { return this.head.getWorldPosition(out); }
 
   update(dt, f) {
-    const speedNorm = clamp((f.speed - 20) / 100, 0, 1);
-    const freq = f.dead ? 0 : lerp(2.3, 0.7, speedNorm) * (f.boost ? 1.7 : 1);
-    const amp = f.dead ? 0 : lerp(0.85, 0.14, speedNorm) * (f.boost ? 1.4 : 1);
+    const speedNorm = clamp((f.speed - 4) / 90, 0, 1);
+    const perch = f.perch || 0;
+    const dive = f.dive || 0;
+    // Slow flight & hover beat hard; fast flight glides; dives sweep the wings.
+    const freq = f.dead ? 0 : lerp(2.6, 0.7, speedNorm) * (f.boost ? 1.8 : 1) * (perch ? 0.25 : 1);
+    const amp = f.dead ? 0 : lerp(0.95, 0.14, speedNorm) * (f.boost ? 1.5 : 1) * (1 - dive * 0.7) * (perch ? 0.12 : 1);
     this.phase += dt * freq * TAU;
     const s = Math.sin(this.phase);
-    if (!f.dead && this.prevFlapSin > 0 && s <= 0) {
-      const intensity = 0.4 + amp;
+    if (!f.dead && !perch && this.prevFlapSin > 0 && s <= 0) {
+      const intensity = 0.35 + amp;
       Sound.flap(intensity);
       for (const fn of this.flapListeners) fn(intensity);
     }
@@ -220,22 +224,26 @@ export class Dragon {
     for (const w of this.wings) {
       const ph = this.phase + (w.rear ? 0.6 : 0);
       const flap = Math.sin(ph) * amp;
-      const droop = f.dead ? 1.25 : 0;
-      const dihedral = 0.15 + speedNorm * 0.1;
+      const droop = f.dead ? 1.25 : perch * 1.15;
+      const dihedral = 0.15 + speedNorm * 0.1 - dive * 0.45;
       w.shoulder.rotation.z = w.side * (dihedral + flap - droop);
-      w.elbow.rotation.z = w.side * (Math.sin(ph - 0.7) * amp * 0.55 - droop * 0.5);
-      const fold = Math.max(0, Math.sin(ph + 0.5)) * 0.3 * (amp / 0.85);
-      for (const fg of w.fingers) fg.g.rotation.y = fg.base + w.side * fold * 0.4;
+      w.elbow.rotation.z = w.side * (Math.sin(ph - 0.7) * amp * 0.55 - droop * 0.5 - dive * 0.3);
+      const fold = Math.max(0, Math.sin(ph + 0.5)) * 0.3 * (amp / 0.95);
+      for (const fg of w.fingers) fg.g.rotation.y = fg.base + w.side * (fold * 0.4 + dive * 0.5 + perch * 0.55);
     }
 
     for (let i = 0; i < this.neck.length; i++) {
-      this.neck[i].rotation.x = -0.12 + Math.sin(this.phase * 0.5 + i * 0.7) * 0.04 - roarCurve * 0.35 + (f.pitch || 0) * -0.15;
+      this.neck[i].rotation.x = -0.12 + Math.sin(this.phase * 0.5 + i * 0.7) * 0.04 - roarCurve * 0.35 + (f.pitch || 0) * -0.15 + perch * 0.1;
     }
     this.jaw.rotation.x = roarCurve * 0.65 + (f.dead ? 0.3 : 0);
     this.crest.scale.setScalar(1 + roarCurve * 0.5);
     for (let i = 0; i < this.tail.length; i++) {
       this.tail[i].rotation.y = Math.sin(this.phase * 0.5 + i * 0.8) * 0.1 + (f.bank || 0) * 0.12;
-      this.tail[i].rotation.x = Math.sin(this.phase * 0.35 + i) * 0.04 + (f.dead ? 0.1 : 0);
+      this.tail[i].rotation.x = Math.sin(this.phase * 0.35 + i) * 0.04 + (f.dead ? 0.1 : 0) + dive * 0.12 - perch * 0.15;
+    }
+    for (const leg of this.legs) {
+      leg.thigh.rotation.x = 0.9 - perch * 0.7;
+      leg.shin.rotation.x = -0.7 + perch * 0.6;
     }
 
     this.group.updateMatrixWorld(true);
