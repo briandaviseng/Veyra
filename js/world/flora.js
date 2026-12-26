@@ -14,7 +14,6 @@ const TINTS = BIOMES.map(b => new THREE.Color(b.tint));
 const FERNS = BIOMES.map(b => new THREE.Color(b.fern));
 const UPV = new THREE.Vector3(0, 1, 0);
 
-// Vertex-side wake glow + optional wind sway, injected into standard materials.
 function living(mat, { sway = false, wakeColor = null, key = '' } = {}) {
   const wc = new THREE.Color(wakeColor || 0x7dfcff);
   mat.onBeforeCompile = (s) => {
@@ -70,14 +69,15 @@ function scatter(rng, count, test, maxTries = 26) {
   return out;
 }
 
-// --- Titan hometree archetype: trunk + buttress roots + fly-through limbs ---
+// Titan archetype. Trunk radius profile is shared verbatim with its collider.
+const TITAN_R_TOP = 0.32, TITAN_R_SPAN = 0.95, TITAN_R_CURVE = 2.3;
 function titan(rng, variant) {
   const Ht = 100, baseR = 10 + variant * 2.5;
   const bark = [], leaf = [];
   const prof = [];
   for (let i = 0; i <= 8; i++) {
     const t = i / 8;
-    prof.push(new THREE.Vector2(baseR * (0.32 + 0.95 * Math.pow(1 - t, 2.3)), t * Ht));
+    prof.push(new THREE.Vector2(baseR * (TITAN_R_TOP + TITAN_R_SPAN * Math.pow(1 - t, TITAN_R_CURVE)), t * Ht));
   }
   bark.push({ g: new THREE.LatheGeometry(prof, 8) });
 
@@ -127,7 +127,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
 
   const jitter = (c, amt) => c.offsetHSL(randRange(rng, -0.03, 0.03), randRange(rng, -0.08, 0.08), randRange(rng, -amt, amt));
 
-  // ---------- Titans ----------
+  // ---------- Titans (always fully drawn) ----------
   const titanPts = [];
   let tguard = 0;
   while (titanPts.length < FLORA.giants && tguard < 60000) {
@@ -147,7 +147,6 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   const titanBarkMat = living(new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 }), { wakeColor: 0x2f8f5a, key: 'tbark' });
   const titanLeafMat = living(new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.92, emissive: 0x082e18, emissiveIntensity: 0.12 }), { wakeColor: 0x63ffd0, key: 'tleaf' });
   glowMats.push({ mat: titanLeafMat, day: 0.1, night: 0.45 });
-  const titanMeshes = [];
   for (let v = 0; v < 3; v++) {
     const list = titanPts.filter(p => p.v === v);
     if (!list.length) continue;
@@ -163,13 +162,16 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
       });
       m.instanceMatrix.needsUpdate = true;
       group.add(m);
-      titanMeshes.push({ mesh: m, cap: list.length });
     }
   }
+  // Solid trunk, ground to crown, radius matching the lathe exactly.
   for (const p of titanPts) {
-    const R = archetypes[p.v].baseR * p.sc;
-    colliders.push({ pos: new THREE.Vector3(p.x, p.h + 34 * p.sc, p.z), r: R * 1.05 });
-    colliders.push({ pos: new THREE.Vector3(p.x, p.h + 74 * p.sc, p.z), r: R * 0.7 });
+    const A = archetypes[p.v], R = A.baseR * p.sc;
+    colliders.push({
+      kind: 'cyl', x: p.x, z: p.z,
+      y0: p.h - 4, y1: p.h + A.Ht * p.sc,
+      rBase: R * (TITAN_R_TOP + TITAN_R_SPAN), rTop: R * TITAN_R_TOP, curve: TITAN_R_CURVE
+    });
     giants.push({ x: p.x, z: p.z, top: p.h + 100 * p.sc });
   }
   await yieldFrame(); onProgress(0.16);
@@ -380,7 +382,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     g.add(aura);
     group.add(g);
     spiritTrees.push({ pos: new THREE.Vector3(site.x, y, site.z), name: site.name, group: g, aura, tendrilMat, canopyMat: canopyMatT, hp: 100, dimT: 0 });
-    colliders.push({ pos: new THREE.Vector3(site.x, y + 30, site.z), r: 13 });
+    colliders.push({ kind: 'cyl', x: site.x, z: site.z, y0: y - 3, y1: y + 78, rBase: 11.4, rTop: 2.4, curve: 2 });
   }
   await yieldFrame(); onProgress(0.93);
 
@@ -470,7 +472,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     },
     setDensity(f, sporeF) {
       tiles.setDensity(f);
-      for (const t of titanMeshes) t.mesh.count = Math.max(1, Math.round(t.cap * Math.max(0.5, f)));
+      // Titans are landmarks with colliders — never density-culled.
       spores.pts.geometry.setDrawRange(0, Math.round(spores.cap * sporeF));
       glowDots.pts.geometry.setDrawRange(0, Math.round(glowDots.cap * sporeF));
     },
