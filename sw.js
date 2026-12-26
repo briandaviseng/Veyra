@@ -1,7 +1,7 @@
 /* VEYRA service worker v1.7.0 — full titan draw, cylinder trunk collision,
    column healing, console settings panel, island silhouettes, dive momentum,
    dedicated brake. Purges older caches; SWR for same-origin assets. */
-const VERSION = 'veyra-v1.7.0';
+const VERSION = 'veyra-v1.9.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
@@ -9,7 +9,7 @@ const SHELL = [
   './js/utils/math.js', './js/utils/noise.js', './js/utils/textures.js',
   './js/world/terrain.js', './js/world/tiles.js', './js/world/wake.js', './js/world/wildlife.js',
   './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
-  './js/world/floating.js', './js/world/decor.js', './js/world/world.js',
+  './js/world/floating.js', './js/world/crags.js', './js/world/rock.js', './js/world/decor.js', './js/world/world.js',
   './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
   './js/entities/arrows.js', './js/entities/enemies.js',
   './js/game/controls.js', './js/game/gameplay.js',
