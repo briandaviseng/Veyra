@@ -11,28 +11,30 @@ const CAMQ = new THREE.Quaternion();
 const RING_IDLE = new THREE.Color(0.15, 0.7, 0.85);
 const RING_NEXT = new THREE.Color(1.6, 1.1, 0.3);
 const RING_DONE = new THREE.Color(0.3, 1.4, 0.6);
+const STREAKS = 26;
 
 export class Gameplay {
   constructor(deps) {
     Object.assign(this, deps);
     this.player = {
-      pos: new THREE.Vector3(0, 220, -1500), yaw: 0, pitch: 0, speed: 40,
-      vel: new THREE.Vector3(), bank: 0, dead: false,
+      pos: new THREE.Vector3(0, 220, -1500), yaw: 0, pitch: 0, speed: 26,
+      vel: new THREE.Vector3(), bank: 0, dead: false, landed: false,
       camQuat: CAMQ,
       panTo: (p) => { V3.copy(p).sub(this.player.pos).normalize(); return clamp(V3.dot(this.right), -1, 1) * 0.7; }
     };
     this.right = new THREE.Vector3(-1, 0, 0);
     this.look = { yaw: 0, pitch: 0, idle: 9 };
-    this.camPos = new THREE.Vector3(0, 232, -1524);
+    this.camPos = new THREE.Vector3(0, 226, -1516);
     this.camLook = new THREE.Vector3();
     this.fov = 62;
     this.cd = 0; this.invuln = 0; this.grazeCd = 0; this.roarCd = 0;
-    this.shake = 0; this.camMode = 0; this.camModes = [{ d: 17, h: 5.2 }, { d: 28, h: 9 }, { d: 12.5, h: 3.4 }];
+    this.rollT = 0; this.rollDir = 1; this.rollCd = 0; this.flapAnim = 0;
+    this.shake = 0; this.camMode = 0; this.camModes = [{ d: 14, h: 4.6 }, { d: 24, h: 8 }, { d: 11, h: 3 }];
     this.target = null;
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.hitStop = 0; this.dyingT = 0; this.boundsWarnT = 0; this.healToastT = 0;
     this.menuAngle = 0;
-    this.aiming = false; this.boosting = false;
+    this.aiming = false;
 
     this.beacon = new THREE.Mesh(
       new THREE.CylinderGeometry(4, 4, 560, 12, 1, true),
@@ -40,6 +42,17 @@ export class Gameplay {
     );
     this.beacon.visible = false;
     this.scene.add(this.beacon);
+
+    // Dive wind streaks.
+    this.streakGeo = new THREE.BufferGeometry();
+    this.streakPos = new Float32Array(STREAKS * 6);
+    this.streakGeo.setAttribute('position', new THREE.BufferAttribute(this.streakPos, 3));
+    this.streakMat = new THREE.LineBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false });
+    this.streaks = new THREE.LineSegments(this.streakGeo, this.streakMat);
+    this.streaks.frustumCulled = false;
+    this.scene.add(this.streaks);
+    this.streakSeed = [];
+    for (let i = 0; i < STREAKS; i++) this.streakSeed.push({ a: Math.random() * TAU, r: 5 + Math.random() * 9, o: Math.random() * 30 });
 
     this.rings = [];
     const ringGeo = new THREE.TorusGeometry(11, 0.55, 10, 40);
@@ -74,6 +87,7 @@ export class Gameplay {
     Bus.on('act-arrow', (a) => this.selectArrow(a));
     Bus.on('act-camera', () => { this.camMode = (this.camMode + 1) % 3; Sound.click(); });
     Bus.on('act-surge', () => this.trySurge());
+    Bus.on('act-roll', (dir) => this.tryRoll(dir || 1));
   }
 
   forward(out) {
@@ -97,6 +111,14 @@ export class Gameplay {
     const order = ['swift', 'burst', 'piercer'].filter(a => State.unlocks[a]);
     const i = order.indexOf(State.arrow);
     this.selectArrow(order[(i + 1) % order.length]);
+  }
+
+  tryRoll(dir) {
+    if (State.mode !== 'playing' || this.player.landed || this.rollCd > 0) return;
+    this.rollT = FLIGHT.rollTime; this.rollDir = dir; this.rollCd = FLIGHT.rollCd;
+    this.invuln = Math.max(this.invuln, 0.6);
+    Sound.nearMiss(dir * 0.5);
+    this.fx.sparks(this.player.pos, 6, 0x9fe8ff, 10, 1.2, 0.35);
   }
 
   trySurge() {
@@ -123,8 +145,9 @@ export class Gameplay {
     State.score = 0; State.kills = 0; State.seedsGot = 0; State.combo = 0; State.comboT = 0;
     State.hp = State.maxHp; State.stamina = State.maxStamina; State.bond = 0; State.surge = 0;
     State.objective = null; State.trial = { active: false, idx: 0, t: 0, idle: 0 };
-    this.player.dead = false; this.dyingT = 0;
+    this.player.dead = false; this.player.landed = false; this.dyingT = 0;
     this.look.yaw = 0; this.look.pitch = 0; this.look.idle = 9;
+    this.rollT = 0; this.rollCd = 0;
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.enemies.clearAll(); this.arrows.clear();
     this.invuln = 2;
@@ -134,7 +157,7 @@ export class Gameplay {
     this.controls.setEnabled(true);
     this.controls.requestLock();
     this.hud.renderSlots();
-    Bus.emit('toast', { text: 'The bond is formed. Defend Lumara — right stick looks & aims.', cls: 'success' });
+    Bus.emit('toast', { text: 'The bond is formed. Tap flap to burst · dive for speed · Back opens the map.', cls: 'success' });
     this.enemies.spawn('wasp', this.player.pos.x - 500, this.player.pos.z + 300);
     this.enemies.spawn('wasp', this.player.pos.x + 600, this.player.pos.z + 200);
   }
@@ -159,7 +182,7 @@ export class Gameplay {
     this.controls.setEnabled(false);
     this.controls.exitLock();
     document.body.classList.remove('surging', 'low-hp');
-    this.player.dead = false;
+    this.player.dead = false; this.player.landed = false;
     saveGame();
     setMode('menu');
   }
@@ -198,7 +221,7 @@ export class Gameplay {
     }
     this.player.pos.set(best.pos.x, best.pos.y + 80, best.pos.z + 60);
     this.player.yaw = Math.atan2(-best.pos.x, -best.pos.z);
-    this.player.pitch = 0; this.player.speed = 34; this.player.bank = 0;
+    this.player.pitch = 0; this.player.speed = 26; this.player.bank = 0;
     this.start();
     Bus.emit('toast', { text: `${best.name} breathes you back into the sky`, cls: 'success' });
   }
@@ -383,14 +406,20 @@ export class Gameplay {
     this.invuln = Math.max(0, this.invuln - dt);
     this.grazeCd = Math.max(0, this.grazeCd - dt);
     this.roarCd = Math.max(0, this.roarCd - dt);
+    this.rollCd = Math.max(0, this.rollCd - dt);
+    this.flapAnim = Math.max(0, this.flapAnim - dt);
     this.healToastT = Math.max(0, this.healToastT - dt);
     if (State.comboT > 0) { State.comboT -= dt; if (State.comboT <= 0) State.combo = 0; }
     if (State.surge > 0) {
       State.surge -= dt;
       if (State.surge <= 0) document.body.classList.remove('surging');
     }
+    State.stamina = Math.min(State.maxStamina, State.stamina + FLIGHT.stamRegen * dt);
 
-    // --- steering (flight) ---
+    const h = heightAt(p.pos.x, p.pos.z);
+    const floor = Math.max(h, WORLD.waterY - 2) + 2.4;
+
+    // --- steering ---
     const sens = S.sens;
     const { mx, my } = C.consumeMouse();
     const inv = S.invertY ? -1 : 1;
@@ -398,24 +427,23 @@ export class Gameplay {
     document.body.classList.toggle('aiming', this.aiming);
     if (S.mouseFlight && C.locked) {
       if (this.aiming) {
-        // Aim mode: mouse looks, dragon keeps flying.
         this.look.yaw -= mx * 0.0021 * sens * 0.6;
         this.look.pitch -= my * 0.0017 * sens * 0.6 * inv;
         this.look.idle = 0;
       } else {
-        const aimMul = 1;
-        p.yaw -= mx * 0.0021 * sens * aimMul;
-        p.pitch -= my * 0.0017 * sens * aimMul * inv;
+        p.yaw -= mx * 0.0021 * sens;
+        p.pitch -= my * 0.0017 * sens * inv;
       }
     }
-    p.yaw -= C.steerX * FLIGHT.turn * dt * (this.aiming ? 0.6 : 1);
-    p.pitch += C.steerY * FLIGHT.pitchRate * dt * inv;
+    const steerMul = p.landed ? 0.4 : (this.aiming ? 0.6 : 1);
+    p.yaw -= C.steerX * FLIGHT.turn * dt * steerMul;
+    if (!p.landed) p.pitch += C.steerY * FLIGHT.pitchRate * dt * inv;
     const noInput = Math.abs(C.steerY) < 0.05 && Math.abs(my) < 1;
-    if (noInput) p.pitch = damp(p.pitch, 0, 0.5, dt);
+    if (noInput && !p.landed) p.pitch = damp(p.pitch, 0, 0.5, dt);
     p.pitch = clamp(p.pitch, -FLIGHT.pitchMax, FLIGHT.pitchMax);
     p.yaw = wrapAngle(p.yaw);
 
-    // --- free look (right stick / touch drag) ---
+    // --- free look ---
     const L = this.look;
     const lookMul = this.aiming ? 0.55 : 1;
     if (Math.abs(C.lookX) > 0.01 || Math.abs(C.lookY) > 0.01) {
@@ -437,23 +465,52 @@ export class Gameplay {
     L.yaw = clamp(L.yaw, -FLIGHT.lookYawMax, FLIGHT.lookYawMax);
     L.pitch = clamp(L.pitch, -FLIGHT.lookPitchMax, FLIGHT.lookPitchMax);
 
-    // --- speed & stamina ---
-    const wantBoost = C.boost && (State.stamina > 5 || State.surge > 0);
-    this.boosting = wantBoost;
-    if (wantBoost && State.surge <= 0) {
-      State.stamina = Math.max(0, State.stamina - FLIGHT.boostDrain * dt);
-      this.stamDelay = FLIGHT.boostRegenDelay;
-    } else {
-      this.stamDelay = Math.max(0, (this.stamDelay || 0) - dt);
-      if (this.stamDelay <= 0) State.stamina = Math.min(State.maxStamina, State.stamina + FLIGHT.stamRegen * dt);
+    // --- flap burst / perch / launch ---
+    const flap = C.consumeFlap();
+    if (flap) {
+      if (p.landed) {
+        p.landed = false; p.speed = 20; p.pos.y += 2.5; p.pitch = 0.25;
+        this.flapAnim = 0.5; this.invuln = Math.max(this.invuln, 0.5);
+        Sound.flap(1.3);
+      } else if (p.speed < FLIGHT.perchSpeed && (p.pos.y - floor) < FLIGHT.perchAlt) {
+        p.landed = true; p.speed = 0; p.pitch = 0; p.pos.y = floor;
+        Sound.flap(0.7);
+        Bus.emit('toast', { text: 'Perched. Flap again (or pull up) to launch.', cls: 'info' });
+      } else if (State.stamina >= FLIGHT.flapCost || State.surge > 0) {
+        if (State.surge <= 0) State.stamina -= FLIGHT.flapCost;
+        p.speed = Math.min(FLIGHT.max, p.speed + FLIGHT.flapImpulse);
+        this.flapAnim = 0.45;
+        Sound.flap(1.2);
+        this.fx.sparks(this.dragon.wingtips[0], 2, 0x9fe8ff, 4, 1, 0.3);
+        this.fx.sparks(this.dragon.wingtips[1], 2, 0x9fe8ff, 4, 1, 0.3);
+      }
     }
-    let targetSpeed = FLIGHT.base + (wantBoost ? FLIGHT.boostAdd : 0) - Math.sin(p.pitch) * 22;
-    if (State.surge > 0) targetSpeed *= 1.25;
-    p.speed = damp(p.speed, clamp(targetSpeed, FLIGHT.min, FLIGHT.max), 1.2, dt);
+    if (p.landed && p.pitch > 0.35) { p.landed = false; p.speed = 18; p.pos.y += 2; this.flapAnim = 0.5; Sound.flap(1.2); }
+
+    // --- energy flight: gravity along the flight path ---
+    if (p.landed) {
+      p.speed = 0;
+      p.pos.y = damp(p.pos.y, floor, 8, dt);
+    } else {
+      p.speed += -Math.sin(p.pitch) * FLIGHT.diveGrav * dt;
+      const cruise = (this.aiming ? FLIGHT.aimGlide : FLIGHT.base) * (State.surge > 0 ? 1.25 : 1);
+      p.speed = damp(p.speed, cruise, FLIGHT.drag, dt);
+      p.speed = clamp(p.speed, FLIGHT.min, FLIGHT.max);
+    }
 
     this.forward(F);
     p.vel.copy(F).multiplyScalar(p.speed);
-    p.pos.addScaledVector(p.vel, dt);
+    if (!p.landed) p.pos.addScaledVector(p.vel, dt);
+
+    // barrel roll dodge
+    let rollSpin = 0;
+    if (this.rollT > 0) {
+      this.rollT = Math.max(0, this.rollT - dt);
+      const t = 1 - this.rollT / FLIGHT.rollTime;
+      rollSpin = this.rollDir * (t * t * (3 - 2 * t)) * TAU;
+      if (!p.landed) p.pos.addScaledVector(this.right, this.rollDir * 22 * dt);
+    }
+
     const prevYaw = this.prevYaw ?? p.yaw;
     const yawRate = wrapAngle(p.yaw - prevYaw) / Math.max(dt, 0.001);
     this.prevYaw = p.yaw;
@@ -461,9 +518,7 @@ export class Gameplay {
     this.right.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
 
     // --- collisions ---
-    const h = heightAt(p.pos.x, p.pos.z);
-    const floor = Math.max(h, WORLD.waterY - 2) + 2.4;
-    if (p.pos.y < floor) {
+    if (!p.landed && p.pos.y < floor) {
       const overWater = h < WORLD.waterY;
       if (overWater && p.pos.y < WORLD.waterY + 1.6) {
         p.pos.y = WORLD.waterY + 1.6;
@@ -474,7 +529,7 @@ export class Gameplay {
       } else {
         p.pos.y = floor;
         p.pitch = Math.max(p.pitch, 0.15);
-        if (p.speed > 60 && this.grazeCd <= 0) {
+        if (p.speed > 55 && this.grazeCd <= 0) {
           this.grazeCd = 0.6;
           this.damage(6, p.pos);
           this.fx.sparks(p.pos, 10, 0x8a7a5a, 12, 1.2, 0.4);
@@ -513,15 +568,17 @@ export class Gameplay {
 
     // --- combat ---
     this.acquireTarget();
-    if (C.fire && this.cd <= 0) this.fire();
+    if (C.fire && this.cd <= 0 && !p.landed) this.fire();
 
+    const dive = clamp(-p.pitch / 0.9, 0, 1) * clamp((p.speed - 45) / 50, 0, 1);
     this.dragon.group.position.copy(p.pos);
     V1.copy(p.pos).add(F);
     this.dragon.group.lookAt(V1);
-    this.dragon.group.rotateZ(p.bank);
+    this.dragon.group.rotateZ(p.bank + rollSpin);
     this.dragon.update(dt, {
-      speed: p.speed, boost: wantBoost, bank: p.bank, pitch: p.pitch,
-      surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false
+      speed: p.speed, boost: this.flapAnim > 0, bank: p.bank, pitch: p.pitch,
+      surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false,
+      dive, perch: p.landed ? 1 : 0
     });
     let aimYaw = 0, aimPitch = 0;
     if (this.target) {
@@ -534,6 +591,27 @@ export class Gameplay {
     if (State.surge > 0 && Math.random() < 0.7) {
       this.fx.sparks(this.dragon.wingtips[0], 1, 0xffc23d, 2, 1.6, 0.5);
       this.fx.sparks(this.dragon.wingtips[1], 1, 0xffc23d, 2, 1.6, 0.5);
+    }
+
+    // --- dive wind streaks ---
+    const streakA = clamp((p.speed - 60) / 35, 0, 0.5);
+    this.streakMat.opacity = streakA;
+    this.streaks.visible = streakA > 0.02;
+    if (this.streaks.visible) {
+      const len = 6 + p.speed * 0.14;
+      for (let i = 0; i < STREAKS; i++) {
+        const s = this.streakSeed[i];
+        const a = s.a + this.playT * 0.4;
+        V1.set(Math.cos(a) * s.r, Math.sin(a) * s.r * 0.7, 0);
+        V2.copy(p.pos).addScaledVector(F, 12 + ((s.o + this.playT * p.speed) % 30));
+        V3.copy(this.right).multiplyScalar(V1.x).addScaledVector(UP, V1.y);
+        V2.add(V3);
+        const k = i * 6;
+        this.streakPos[k] = V2.x; this.streakPos[k + 1] = V2.y; this.streakPos[k + 2] = V2.z;
+        V2.addScaledVector(F, -len);
+        this.streakPos[k + 3] = V2.x; this.streakPos[k + 4] = V2.y; this.streakPos[k + 5] = V2.z;
+      }
+      this.streakGeo.attributes.position.needsUpdate = true;
     }
 
     this.enemies.update(dt, p, this.world.sky.atmos.night, this.invuln > 0);
@@ -564,7 +642,7 @@ export class Gameplay {
 
     this.updateTrial(dt);
     this.updateRings();
-    this.updateCamera(dt);
+    this.updateCamera(dt, rollSpin);
     document.body.classList.toggle('low-hp', State.hp < State.maxHp * 0.3);
   }
 
@@ -633,7 +711,7 @@ export class Gameplay {
     this.ringMesh.instanceColor.needsUpdate = true;
   }
 
-  updateCamera(dt) {
+  updateCamera(dt, rollSpin = 0) {
     const p = this.player, S = State.settings;
     const mode = this.camModes[this.camMode];
     const dist = mode.d * S.camDist * (this.aiming ? 0.72 : 1);
@@ -650,15 +728,15 @@ export class Gameplay {
     this.camLook.y = damp(this.camLook.y, V2.y, 8, dt);
     this.camLook.z = damp(this.camLook.z, V2.z, 8, dt);
     this.camera.lookAt(this.camLook);
-    this.camera.rotation.z += p.bank * 0.12;
+    this.camera.rotation.z += p.bank * 0.14 + rollSpin * 0.25;
     if (this.shake > 0 && S.shake) {
       this.camera.position.x += (Math.random() - 0.5) * this.shake * 1.4;
       this.camera.position.y += (Math.random() - 0.5) * this.shake * 1.4;
       this.camera.rotation.z += (Math.random() - 0.5) * this.shake * 0.04;
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
-    const speedNorm = clamp((p.speed - 20) / 100, 0, 1);
-    const targetFov = this.aiming ? 48 : 62 + speedNorm * 14 + (this.camMode === 2 ? 6 : 0);
+    const speedNorm = clamp((p.speed - 7) / 88, 0, 1);
+    const targetFov = this.aiming ? 46 : 62 + speedNorm * 18 + (this.camMode === 2 ? 6 : 0);
     this.fov = damp(this.fov, targetFov, 5, dt);
     this.camera.fov = this.fov;
     this.camera.updateProjectionMatrix();
@@ -695,13 +773,14 @@ export class Gameplay {
 
   updateMenu(dt) {
     const p = this.player;
+    p.landed = false;
     this.menuAngle += dt * 0.03;
     const wx = Math.sin(this.menuAngle) * 1600, wz = Math.cos(this.menuAngle) * 1600;
     const targetAlt = 230 + Math.sin(this.menuAngle * 2.3) * 40;
     const desiredYaw = Math.atan2(wx - p.pos.x, wz - p.pos.z);
     p.yaw = angleDamp(p.yaw, desiredYaw, 1.1, dt);
     p.pitch = damp(p.pitch, clamp((targetAlt - p.pos.y) * 0.004, -0.25, 0.25), 1.5, dt);
-    p.speed = damp(p.speed, 42, 1, dt);
+    p.speed = damp(p.speed, 26, 1, dt);
     this.forward(F);
     p.vel.copy(F).multiplyScalar(p.speed);
     p.pos.addScaledVector(p.vel, dt);
@@ -720,9 +799,9 @@ export class Gameplay {
     this.dragon.update(dt, { speed: p.speed, bank: p.bank, pitch: p.pitch, night: this.world.sky.atmos.night });
     this.rider.update(dt, 0, 0, p.bank, this.world.sky.atmos.night, false);
     const side = Math.sin(this.menuAngle * 1.7) * 0.9;
-    V1.copy(p.pos).addScaledVector(F, -26);
+    V1.copy(p.pos).addScaledVector(F, -24);
     V2.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
-    V1.addScaledVector(V2, side * 16).addScaledVector(UP, 10);
+    V1.addScaledVector(V2, side * 15).addScaledVector(UP, 9);
     const camH = heightAt(V1.x, V1.z) + 3;
     if (V1.y < camH) V1.y = camH;
     this.camPos.lerp(V1, 1 - Math.exp(-2.5 * dt));
