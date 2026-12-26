@@ -5,7 +5,7 @@ import { clamp } from '../utils/math.js';
 const V = new THREE.Vector3();
 
 class PointPool {
-  constructor(scene, cap, { map, blending, gravity = 0, drag = 0.98 }) {
+  constructor(scene, cap, { map, blending, gravity = 0, drag = 0.98, maxPx = 48 }) {
     this.cap = cap; this.cursor = 0; this.gravity = gravity; this.drag = drag;
     this.pos = new Float32Array(cap * 3);
     this.vel = new Float32Array(cap * 3);
@@ -19,17 +19,18 @@ class PointPool {
     geo.setAttribute('aLife', new THREE.BufferAttribute(this.aLife, 1));
     geo.setAttribute('aSize', new THREE.BufferAttribute(this.aSize, 1));
     geo.setAttribute('aColor', new THREE.BufferAttribute(this.aColor, 3));
-    this.uni = { uMap: { value: map }, uScale: { value: 600 } };
+    this.uni = { uMap: { value: map }, uScale: { value: 600 }, uMaxPx: { value: maxPx } };
     const mat = new THREE.ShaderMaterial({
       uniforms: this.uni, transparent: true, depthWrite: false, blending,
       vertexShader: `
         attribute float aLife, aSize; attribute vec3 aColor;
-        uniform float uScale;
+        uniform float uScale, uMaxPx;
         varying float vA; varying vec3 vC;
         void main(){
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
-          gl_PointSize = min(90.0, aSize * uScale / max(0.1, -mv.z));
-          vA = smoothstep(0.0, 0.08, aLife) * aLife;
+          float d = max(0.1, -mv.z);
+          gl_PointSize = min(uMaxPx, aSize * uScale / d);
+          vA = smoothstep(0.0, 0.08, aLife) * aLife * smoothstep(1.5, 9.0, d);
           vC = aColor;
           gl_Position = projectionMatrix * mv;
         }`,
@@ -79,8 +80,8 @@ const C1 = new THREE.Color(), C2 = new THREE.Color();
 
 export class FX {
   constructor(scene) {
-    this.add = new PointPool(scene, 2200, { map: TEX.sprite, blending: THREE.AdditiveBlending, gravity: 4, drag: 0.96 });
-    this.smoke = new PointPool(scene, 600, { map: TEX.smoke, blending: THREE.NormalBlending, gravity: -3, drag: 0.985 });
+    this.add = new PointPool(scene, 2200, { map: TEX.sprite, blending: THREE.AdditiveBlending, gravity: 4, drag: 0.96, maxPx: 40 });
+    this.smoke = new PointPool(scene, 600, { map: TEX.smoke, blending: THREE.NormalBlending, gravity: -3, drag: 0.985, maxPx: 90 });
     this.rings = [];
     const ringGeo = new THREE.RingGeometry(0.86, 1, 48);
     for (let i = 0; i < 8; i++) {
@@ -111,7 +112,7 @@ export class FX {
     const n = Math.round(26 * size * this.capF);
     for (let i = 0; i < n; i++) {
       V.set(Math.random() - 0.5, Math.random() - 0.4, Math.random() - 0.5).normalize().multiplyScalar(20 * size * (0.3 + Math.random()));
-      this.add.spawn(pos, V, 0.5 + Math.random() * 0.6, 2.4 * size * (0.6 + Math.random() * 0.8), Math.random() < 0.4 ? C2 : C1);
+      this.add.spawn(pos, V, 0.5 + Math.random() * 0.6, 2.0 * size * (0.6 + Math.random() * 0.8), Math.random() < 0.4 ? C2 : C1);
     }
     this.smokePuff(pos, Math.round(6 * size * this.capF), 8 * size);
     this.ring(pos, hue, 16 * size, true);
@@ -132,11 +133,11 @@ export class FX {
     C1.set(0x9fe8ff);
     for (let i = 0; i < Math.round(20 * this.capF); i++) {
       V.set((Math.random() - 0.5) * 12, 8 + Math.random() * 14, (Math.random() - 0.5) * 12);
-      this.add.spawn(pos, V, 0.6 + Math.random() * 0.4, 1.8, C1);
+      this.add.spawn(pos, V, 0.6 + Math.random() * 0.4, 1.4, C1);
     }
     this.ring(pos, 0x9fe8ff, 10, false);
   }
-  pickup(pos, color = 0x7dfcff) { this.sparks(pos, 14, color, 8, 1.6, 0.7); this.ring(pos, color, 6, true); }
+  pickup(pos, color = 0x7dfcff) { this.sparks(pos, 14, color, 8, 1.2, 0.7); this.ring(pos, color, 6, true); }
   ring(pos, color, size, billboard) {
     const r = this.rings.find(r => r.t >= 1) || this.rings[0];
     r.t = 0; r.size = size; r.billboard = billboard;
@@ -153,7 +154,7 @@ export class FX {
       r.t = Math.min(1, r.t + dt * 1.6);
       const e = 1 - Math.pow(1 - r.t, 3);
       r.m.scale.setScalar(Math.max(0.01, r.size * e));
-      r.m.material.opacity = (1 - r.t) * 0.7;
+      r.m.material.opacity = (1 - r.t) * 0.55;
       if (r.billboard && camera) r.m.quaternion.copy(camera.quaternion);
     }
   }
