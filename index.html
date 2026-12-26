@@ -25,6 +25,8 @@
 
 #look-zone{position:absolute;right:0;top:64px;width:54%;bottom:190px;pointer-events:auto;touch-action:none}
 #look-zone::after{content:"DRAG TO LOOK · AIM";position:absolute;right:14px;top:10px;font:700 9px var(--ui);letter-spacing:.22em;color:rgba(56,242,255,.32)}
+.tbtn.roll{width:56px;height:56px;color:#c9a8ff;border-color:rgba(143,91,255,.5)}
+.tbtn.roll svg{width:19px;height:19px}
 
 .boot-ledger{display:flex;flex-direction:column;gap:5px;margin-top:18px;text-align:left;font:500 11.5px/1.4 "JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
 .bl-row{display:flex;align-items:center;gap:9px;padding:5px 10px;border-radius:8px;border:1px solid rgba(80,220,255,.12);background:rgba(8,14,32,.55);color:#93a7cc;transition:border-color .25s,color .25s,background .25s}
@@ -92,6 +94,7 @@
   <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 22c-4.5 0-7-3-7-6.5C5 11 8 9 9 5c2 1.5 3 3.5 3 5.5 1.5-1 2-2.5 2-4.5 3 2.5 5 6 5 9.5 0 3.5-2.5 6.5-7 6.5z" fill="currentColor"/></symbol>
   <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 2l2.6 6.6L21 9.3l-5 4.6 1.5 6.8L12 17l-5.5 3.7L8 13.9 3 9.3l6.4-.7z" fill="currentColor"/></symbol>
   <symbol id="i-chevron" viewBox="0 0 24 24"><path d="M8 5l8 7-8 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-roll" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M6 8h12a5 5 0 0 1 5 5.5c-.2 2.5-2 4.5-4 4.5-1.5 0-2.5-1-3.5-2h-7c-1 1-2 2-3.5 2-2 0-3.8-2-4-4.5A5 5 0 0 1 6 8z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M8 11v4M6 13h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="16" cy="12" r="1.1" fill="currentColor"/><circle cx="18.5" cy="14" r="1.1" fill="currentColor"/></symbol>
   <symbol id="i-touch" viewBox="0 0 24 24"><path d="M10 11V5a2 2 0 1 1 4 0v6l4.5 1.5c1 .4 1.6 1.4 1.4 2.5l-.8 4.5a2 2 0 0 1-2 1.5H12a3 3 0 0 1-2.2-1L5 14.5c-.8-.9-.6-2.2.4-2.8.8-.5 1.8-.4 2.5.2L10 13.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-keyboard" viewBox="0 0 24 24"><rect x="2" y="6" width="20" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M6 14h.01M18 14h.01M9 14h6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></symbol>
@@ -143,8 +146,9 @@
 
   <div id="hud-br">
     <div id="touch-actions">
+      <button class="tbtn roll" id="btn-roll" aria-label="Barrel roll"><svg><use href="#i-roll"/></svg><em>ROLL</em></button>
       <button class="tbtn surge" id="btn-surge" aria-label="Spirit surge"><span id="surge-fill"></span><svg><use href="#i-wing"/></svg><em>SURGE</em></button>
-      <button class="tbtn boost" id="btn-boost" aria-label="Boost"><svg><use href="#i-wind"/></svg><em>BOOST</em></button>
+      <button class="tbtn boost" id="btn-boost" aria-label="Flap burst"><svg><use href="#i-wind"/></svg><em>FLAP</em></button>
       <button class="tbtn fire" id="btn-fire" aria-label="Fire arrow"><svg><use href="#i-bow"/></svg><em>FIRE</em></button>
     </div>
     <div id="arrow-slots">
@@ -179,7 +183,7 @@
     <div class="load-bar"><div id="load-bar-fill"></div></div>
     <div class="load-meta"><span id="load-step">Waking the world…</span><span id="load-pct">0%</span></div>
     <div class="boot-ledger" id="boot-ledger"></div>
-    <p id="load-tip">Right stick (or drag the right side) looks around mid-flight — aim without turning.</p>
+    <p id="load-tip">Tap flap (Space / A) for bursts of speed — spam it like a wingbeat, it costs stamina.</p>
     <p id="boot-note" class="boot-note" hidden></p>
     <div class="load-build"><span class="build-chip" id="build-chip">build —</span></div>
   </div>
@@ -192,7 +196,7 @@
       <p class="menu-kicker"><svg><use href="#i-wing"/></svg> AN OPEN-WORLD FLIGHT RITUAL</p>
       <h1 class="grad-text menu-title">VEYRA</h1>
       <p class="menu-sub">SKIES OF LUMARA</p>
-      <p class="menu-tag">Eight living biomes, one bond. Reef-wetlands, gold plains, lavender cloud-forest and snow-spires — raiders strip them all. Your bow answers from the sky.</p>
+      <p class="menu-tag">Eight living biomes, one bond. Dive to gather speed, pull up to spend it, flap to burst, roll through fire. Raiders strip the vale — your bow answers from the sky.</p>
       <div class="menu-btns">
         <button class="btn btn-primary btn-xl" id="btn-start"><svg><use href="#i-wing"/></svg>TAKE FLIGHT</button>
         <div class="btn-row">
@@ -207,7 +211,7 @@
         <p class="field-kind" id="field-kind">FIELD NOTE · CREATURE</p>
         <h3 id="field-name">Veyra</h3>
         <p id="field-body">Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.</p>
-        <div class="field-stats" id="field-stats"><span>SPAN 15 m</span><span>TOP 132 km/h</span><span>BOND ∞</span></div>
+        <div class="field-stats" id="field-stats"><span>SPAN 15 m</span><span>DIVE 340 km/h</span><span>BOND ∞</span></div>
       </div>
     </div>
   </div>
@@ -258,10 +262,10 @@
       </div>
       <div class="pane" id="pane-controls">
         <div class="ctl-grid">
-          <div><h4><svg><use href="#i-mouse"/></svg>Mouse</h4><p><kbd>Move</kbd> steer · <kbd>LMB</kbd>/<kbd>F</kbd> fire · hold <kbd>RMB</kbd> to aim — the mouse then <b>looks</b> while the Veyra flies on</p></div>
-          <div><h4><svg><use href="#i-keyboard"/></svg>Keys</h4><p><kbd>W</kbd><kbd>S</kbd> climb / dive · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Shift</kbd>/<kbd>Space</kbd> boost · <kbd>R</kbd> surge / roar · <kbd>Q</kbd>/<kbd>1–3</kbd> arrows · <kbd>C</kbd> camera · <kbd>M</kbd> map · <kbd>Esc</kbd> pause</p></div>
-          <div><h4><svg><use href="#i-touch"/></svg>Touch</h4><p>Left stick steers · <b>drag the right side to look &amp; aim</b> · FIRE / BOOST / SURGE buttons · tap arrow slots · tap minimap for the world map</p></div>
-          <div><h4><svg><use href="#i-gamepad"/></svg>Gamepad</h4><p><kbd>LS</kbd> steer · <kbd>RS</kbd> <b>look &amp; aim</b> · <kbd>RT</kbd> fire · <kbd>LT</kbd> aim (holds the view) · <kbd>A</kbd> boost · <kbd>X</kbd> arrow · <kbd>Y</kbd> surge · <kbd>Menu</kbd> pause</p></div>
+          <div><h4><svg><use href="#i-mouse"/></svg>Mouse</h4><p><kbd>Move</kbd> steer · <kbd>LMB</kbd>/<kbd>F</kbd> fire · hold <kbd>RMB</kbd> to aim — the mouse then <b>looks</b> while the Veyra flies on · <kbd>Space</kbd>/<kbd>Shift</kbd> flap burst · <kbd>A</kbd>/<kbd>D</kbd>+<kbd>Shift</kbd> barrel roll</p></div>
+          <div><h4><svg><use href="#i-keyboard"/></svg>Keys</h4><p><kbd>W</kbd><kbd>S</kbd> climb / dive (pitch is throttle) · <kbd>A</kbd><kbd>D</kbd> bank · <kbd>Space</kbd>/<kbd>Shift</kbd> flap · <kbd>R</kbd> surge / roar · <kbd>Q</kbd>/<kbd>1–3</kbd> arrows · <kbd>C</kbd> camera · <kbd>M</kbd> map · <kbd>Esc</kbd> pause</p></div>
+          <div><h4><svg><use href="#i-touch"/></svg>Touch</h4><p>Left stick steers · drag right side to look &amp; aim · FLAP / ROLL / SURGE taps · FIRE hold · tap minimap for the world map</p></div>
+          <div><h4><svg><use href="#i-gamepad"/></svg>Gamepad</h4><p><kbd>LS</kbd> steer · <kbd>RS</kbd> look &amp; aim · <kbd>A</kbd> flap burst · <kbd>B</kbd> barrel roll · <kbd>RT</kbd> fire · <kbd>LT</kbd> aim-glide · <kbd>X</kbd> arrow · <kbd>Y</kbd> surge · <kbd>Back</kbd> map · <kbd>Start</kbd> pause</p></div>
         </div>
       </div>
     </div>
@@ -277,10 +281,10 @@
   <div class="sheet">
     <header class="sheet-head"><h2><svg><use href="#i-wing"/></svg>HOW TO FLY</h2><button class="chip" id="btn-howto-close" aria-label="Close"><svg><use href="#i-close"/></svg></button></header>
     <div class="howto-grid">
-      <div class="how-card"><h3><svg><use href="#i-wind"/></svg>STEER</h3><p>Left stick, <kbd>W A S D</kbd> or the mouse banks and pitches the Veyra. Diving trades height for speed. <kbd>Shift</kbd> boosts while stamina lasts. Circle an Aylora spirit tree to heal.</p></div>
-      <div class="how-card"><h3><svg><use href="#i-eye"/></svg>LOOK &amp; AIM</h3><p><b>Right stick</b> (or drag the right side of the screen, or hold <kbd>RMB</kbd>) swings the camera freely while you keep flying. Arrows fire where you look — shoot wasps off your tail without turning. Release and the view drifts back to the tail.</p></div>
-      <div class="how-card"><h3><svg><use href="#i-bow"/></svg>FIGHT</h3><p>Fire with <kbd>LMB</kbd> / <kbd>F</kbd> / <kbd>RT</kbd>. A gold diamond marks your locked target — arrows lead it for you. <kbd>Q</kbd> swaps Swift, Burst and Piercer arrows as you level. Fill the bond, then <kbd>R</kbd> for <b>Spirit Surge</b>.</p></div>
-      <div class="how-card"><h3><svg><use href="#i-target"/></svg>DEFEND</h3><p>Follow the gold beacon across the biomes: raze harvester drills, or shield an Aylora from wasp gunships. Chain kills for combo score. Sixteen rings along the river start a timed Sky Trial.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-wind"/></svg>STEER &amp; THROTTLE</h3><p>Left stick / <kbd>W A S D</kbd> / mouse banks and pitches. <b>Pitch is throttle:</b> dive to build speed like gravity, pull up to bleed it into a zoom climb — pull back far enough and you slow to a hover. Tap flap (<kbd>Space</kbd>/<kbd>A</kbd>) for wingbeat bursts; it costs stamina.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-eye"/></svg>LOOK &amp; AIM</h3><p><b>Right stick</b> (or drag the right side, or hold <kbd>RMB</kbd>/<kbd>LT</kbd>) swings the camera freely while you keep flying — and air-brakes you into a slow bow glide. Arrows fire where you look. Release and the view drifts back to the tail.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-roll"/></svg>ROLL &amp; PERCH</h3><p><kbd>A</kbd>/<kbd>D</kbd>+<kbd>Shift</kbd>, <kbd>B</kbd>, or ROLL barrel-rolls through tracer fire with brief immunity. Slow and low? Press flap to <b>perch</b>; flap again or pull up to launch. <kbd>R</kbd> roars to stagger raiders, or unleashes <b>Spirit Surge</b> when the bond is full.</p></div>
+      <div class="how-card"><h3><svg><use href="#i-target"/></svg>DEFEND</h3><p><kbd>Back</kbd>/<kbd>M</kbd> opens the living map. Follow the gold beacon across the biomes: raze harvester drills or shield an Aylora. Chain kills for combo score; sixteen river rings start a timed Sky Trial.</p></div>
     </div>
   </div>
 </div>
@@ -351,7 +355,7 @@
    It can only appear when fail() records a real error. */
 (function () {
   'use strict';
-  var BUILD = 'v1.2.0';
+  var BUILD = 'v1.3.0';
   var MIRRORS = [
     { name: 'jsDelivr', base: 'https://cdn.jsdelivr.net/npm/three@0.164.1/' },
     { name: 'jsDelivr Fastly', base: 'https://fastly.jsdelivr.net/npm/three@0.164.1/' },
