@@ -6,6 +6,7 @@ export class Rider {
   constructor(dragon) {
     this.group = new THREE.Group();
     this.group.position.set(0, 1.1, 3.3);
+    this.group.scale.setScalar(1.45);
     dragon.group.add(this.group);
     this.drawT = 0; this.twang = 0;
 
