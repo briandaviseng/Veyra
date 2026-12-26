@@ -6,11 +6,12 @@ export class Controls {
     this.canvas = canvas;
     this.keys = new Set();
     this.mx = 0; this.my = 0;
-    this.fireHeld = false; this.aimHeld = false; this.boostHeld = false;
+    this.fireHeld = false; this.aimHeld = false;
+    this.flapQueued = false;
     this.touchX = 0; this.touchY = 0;
     this.lookDX = 0; this.lookDY = 0;
     this.padX = 0; this.padY = 0; this.lookX = 0; this.lookY = 0;
-    this.padFire = false; this.padAim = false; this.padBoost = false;
+    this.padFire = false; this.padAim = false;
     this.padPrev = {};
     this.enabled = false;
     this.locked = false;
@@ -32,10 +33,17 @@ export class Controls {
       if (k === 'KeyM') Bus.emit('act-map');
       if (k === 'KeyR') Bus.emit('act-surge');
       if (k === 'KeyP' || k === 'Escape') Bus.emit('act-pause');
+      // Frontiers-style: A/D + Shift = barrel roll, otherwise Shift/Space = flap burst.
+      if (k === 'Space' || k === 'ShiftLeft' || k === 'ShiftRight') {
+        const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
+        const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
+        if (left || right) Bus.emit('act-roll', left ? -1 : 1);
+        else this.flapQueued = true;
+      }
       if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(k)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
-    addEventListener('blur', () => { this.keys.clear(); this.fireHeld = this.boostHeld = this.aimHeld = false; });
+    addEventListener('blur', () => { this.keys.clear(); this.fireHeld = this.aimHeld = false; });
 
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled || this.touchMode) return;
@@ -117,10 +125,14 @@ export class Controls {
       el.addEventListener('pointercancel', () => set(false));
     };
     bindHold('btn-fire', (v) => this.fireHeld = v);
-    bindHold('btn-boost', (v) => this.boostHeld = v);
+    document.getElementById('btn-boost').addEventListener('pointerdown', (e) => { e.preventDefault(); this.flapQueued = true; });
+    document.getElementById('btn-roll').addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      Bus.emit('act-roll', this.touchX < -0.2 ? -1 : this.touchX > 0.2 ? 1 : 1);
+    });
     document.getElementById('btn-surge').addEventListener('pointerdown', (e) => { e.preventDefault(); Bus.emit('act-surge'); });
 
-    addEventListener('gamepadconnected', () => { this.padConnected = true; Bus.emit('toast', { text: 'Gamepad linked — left stick flies, right stick looks & aims', cls: 'info' }); });
+    addEventListener('gamepadconnected', () => { this.padConnected = true; Bus.emit('toast', { text: 'Gamepad linked — A flap · B roll · Back map · RS look', cls: 'info' }); });
     addEventListener('gamepaddisconnected', () => { this.padConnected = false; });
   }
 
@@ -131,14 +143,15 @@ export class Controls {
   exitLock() { if (document.pointerLockElement) document.exitPointerLock(); }
   setEnabled(b) {
     this.enabled = b;
-    if (!b) { this.keys.clear(); this.fireHeld = this.boostHeld = this.aimHeld = false; this.mx = this.my = 0; this.lookDX = this.lookDY = 0; }
+    if (!b) { this.keys.clear(); this.fireHeld = this.aimHeld = false; this.mx = this.my = 0; this.lookDX = this.lookDY = 0; this.flapQueued = false; }
   }
   consumeMouse() { const r = { mx: this.mx, my: this.my }; this.mx = this.my = 0; return r; }
   consumeLook() { const r = { dx: this.lookDX, dy: this.lookDY }; this.lookDX = this.lookDY = 0; return r; }
+  consumeFlap() { const f = this.flapQueued; this.flapQueued = false; return f; }
 
   update(dt) {
     this.padX = this.padY = this.lookX = this.lookY = 0;
-    this.padFire = this.padAim = this.padBoost = false;
+    this.padFire = this.padAim = false;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
     for (const gp of pads) {
       if (!gp) continue;
@@ -147,13 +160,17 @@ export class Controls {
       this.lookX = dz(gp.axes[2] || 0); this.lookY = dz(gp.axes[3] || 0);
       this.padFire = gp.buttons[7] && gp.buttons[7].value > 0.3;
       this.padAim = gp.buttons[6] && gp.buttons[6].value > 0.3;
-      this.padBoost = gp.buttons[0] && gp.buttons[0].pressed;
-      const edge = (i, act) => {
+      const edge = (i, fn) => {
         const p = gp.buttons[i] && gp.buttons[i].pressed;
-        if (p && !this.padPrev[i]) Bus.emit(act);
+        if (p && !this.padPrev[i]) fn();
         this.padPrev[i] = p;
       };
-      edge(2, 'act-cycle'); edge(3, 'act-surge'); edge(9, 'act-pause');
+      edge(0, () => { this.flapQueued = true; });                       // A / cross = flap burst
+      edge(1, () => Bus.emit('act-roll', this.padX < -0.2 ? -1 : 1));   // B / circle = barrel roll
+      edge(2, () => Bus.emit('act-cycle'));
+      edge(3, () => Bus.emit('act-surge'));
+      edge(8, () => Bus.emit('act-map'));                              // Back / Select = map
+      edge(9, () => Bus.emit('act-pause'));                            // Start = pause
       break;
     }
     const k = this.keys;
@@ -165,6 +182,5 @@ export class Controls {
     this.steerY = damp(this.steerY, clamp(sy, -1, 1), 10, dt);
     this.fire = this.fireHeld || this.padFire || k.has('KeyF');
     this.aim = this.aimHeld || this.padAim;
-    this.boost = this.boostHeld || this.padBoost || k.has('ShiftLeft') || k.has('ShiftRight') || k.has('Space');
   }
 }
