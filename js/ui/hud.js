@@ -129,9 +129,14 @@ export class HUD {
   damageFlash(from) {
     $('vignette-dmg').animate([{ opacity: 0.9 }, { opacity: 0 }], { duration: 600, easing: 'ease-out' });
     if (from && this.gp) {
-      const rel = wrapAngle(Math.atan2(from.x - this.gp.player.pos.x, from.z - this.gp.player.pos.z) - this.gp.player.yaw);
+      // Screen-relative bearing: clockwise from the nose, matching the view.
+      const p = this.gp.player;
+      const dx = from.x - p.pos.x, dz = from.z - p.pos.z;
+      const fx = Math.sin(p.yaw), fz = Math.cos(p.yaw);
+      const rx = -Math.cos(p.yaw), rz = Math.sin(p.yaw);
+      const ang = Math.atan2(dx * rx + dz * rz, dx * fx + dz * fz);
       const arc = $('dmg-arc');
-      arc.style.transform = `rotate(${rel}rad)`;
+      arc.style.transform = `rotate(${ang}rad)`;
       arc.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 900 });
     }
   }
@@ -156,15 +161,16 @@ export class HUD {
     const ctx = this.cctx, w = this.compass.width / this.dpr, h = 34;
     ctx.clearRect(0, 0, w, h);
     const p = this.gp.player;
-    const yawDeg = ((p.yaw * 180 / Math.PI) % 360 + 360) % 360;
+    // Heading increases clockwise (N→E→S→W) exactly as the view turns right.
+    const heading = ((-p.yaw * 180 / Math.PI) % 360 + 360) % 360;
     const scale = w / 140;
     ctx.strokeStyle = 'rgba(80,220,255,0.4)';
     ctx.fillStyle = '#93a7cc';
     ctx.font = '700 10px "Space Grotesk", system-ui';
     ctx.textAlign = 'center';
-    const start = Math.floor((yawDeg - 70) / 15) * 15;
-    for (let a = start; a <= yawDeg + 70; a += 15) {
-      const x = w / 2 + (a - yawDeg) * scale;
+    const start = Math.floor((heading - 70) / 15) * 15;
+    for (let a = start; a <= heading + 70; a += 15) {
+      const x = w / 2 + (a - heading) * scale;
       const norm = ((a % 360) + 360) % 360;
       const major = norm % 45 === 0;
       ctx.beginPath(); ctx.moveTo(x, major ? 18 : 23); ctx.lineTo(x, 30); ctx.stroke();
@@ -174,8 +180,8 @@ export class HUD {
       }
     }
     const mark = (wx, wz, color, diamond) => {
-      const bearing = Math.atan2(wx - p.pos.x, wz - p.pos.z) * 180 / Math.PI;
-      let rel = ((bearing - yawDeg + 540) % 360) - 180;
+      const bearing = Math.atan2(-(wx - p.pos.x), wz - p.pos.z) * 180 / Math.PI;
+      let rel = ((bearing - heading + 540) % 360) - 180;
       const clamped = clamp(rel, -68, 68);
       const x = w / 2 + clamped * scale;
       ctx.fillStyle = color;
@@ -192,7 +198,7 @@ export class HUD {
   }
 
   worldToMap(wx, wz, p, span, size) {
-    return [size / 2 + (wx - p.pos.x) / span * size, size / 2 - (wz - p.pos.z) / span * size];
+    return [size / 2 - (wx - p.pos.x) / span * size, size / 2 - (wz - p.pos.z) / span * size];
   }
 
   drawMinimap() {
@@ -200,7 +206,7 @@ export class HUD {
     const p = this.gp.player, span = 1700;
     const src = this.world.minimapCanvas;
     const sScale = src.width / WORLD.size;
-    const sx = (p.pos.x + WORLD.half) * sScale - span / 2 * sScale;
+    const sx = (WORLD.half - p.pos.x) * sScale - span / 2 * sScale;
     const sy = (WORLD.half - p.pos.z) * sScale - span / 2 * sScale;
     ctx.clearRect(0, 0, size, size);
     ctx.fillStyle = '#060a18'; ctx.fillRect(0, 0, size, size);
@@ -222,15 +228,16 @@ export class HUD {
       ctx.beginPath(); ctx.arc(clamp(x, 6, size - 6), clamp(y, 6, size - 6), pulse, 0, 7); ctx.stroke();
     }
     if (State.trial.active) { const r = this.gp.rings[State.trial.idx]; dot(r.pos.x, r.pos.z, '#c9a8ff', 3); }
+    // Look cone follows the camera; the arrow follows the flight path.
     ctx.save();
     ctx.translate(size / 2, size / 2);
-    ctx.rotate(p.yaw + (this.gp.look ? this.gp.look.yaw : 0));
+    ctx.rotate(-(p.yaw + (this.gp.look ? this.gp.look.yaw : 0)));
     ctx.fillStyle = 'rgba(56,242,255,0.14)';
     ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 34, -Math.PI / 2 - 0.5, -Math.PI / 2 + 0.5); ctx.fill();
     ctx.restore();
     ctx.save();
     ctx.translate(size / 2, size / 2);
-    ctx.rotate(p.yaw);
+    ctx.rotate(-p.yaw);
     ctx.fillStyle = '#e9f6ff';
     ctx.beginPath(); ctx.moveTo(0, -7); ctx.lineTo(5, 6); ctx.lineTo(-5, 6); ctx.fill();
     ctx.restore();
@@ -240,7 +247,7 @@ export class HUD {
     const ctx = this.bctx, size = 512;
     ctx.clearRect(0, 0, size, size);
     ctx.drawImage(this.world.minimapCanvas, 0, 0, size, size);
-    const toPx = (wx, wz) => [(wx + WORLD.half) / WORLD.size * size, (WORLD.half - wz) / WORLD.size * size];
+    const toPx = (wx, wz) => [(WORLD.half - wx) / WORLD.size * size, (WORLD.half - wz) / WORLD.size * size];
     ctx.font = '700 10px "Space Grotesk", system-ui';
     ctx.textAlign = 'center';
     for (const t of this.world.spiritTrees) {
@@ -271,7 +278,7 @@ export class HUD {
     const p = this.gp.player;
     const [px, py] = toPx(p.pos.x, p.pos.z);
     ctx.save();
-    ctx.translate(px, py); ctx.rotate(p.yaw);
+    ctx.translate(px, py); ctx.rotate(-p.yaw);
     ctx.fillStyle = '#e9f6ff';
     ctx.beginPath(); ctx.moveTo(0, -9); ctx.lineTo(6, 8); ctx.lineTo(-6, 8); ctx.fill();
     ctx.restore();
@@ -329,7 +336,7 @@ export class HUD {
       this.el.seeds.textContent = State.seedsGot;
       this.el.speed.textContent = Math.round(p.speed * 3.6);
       this.el.alt.textContent = Math.round(p.pos.y);
-      this.el.speedo.classList.toggle('boost', gp.boosting);
+      this.el.speedo.classList.toggle('boost', gp.flapAnim > 0);
       this.el.fps.classList.toggle('on', State.settings.showFps);
       this.el.fps.textContent = `${Math.round(State.fps)} FPS`;
       const o = State.objective;
