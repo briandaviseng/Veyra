@@ -1,6 +1,6 @@
-/* VEYRA service worker v1.3.0 — Frontiers-style flight model update.
+/* VEYRA service worker v1.4.0 — AFOP grade + river bloom fix.
    Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.3.0';
+const VERSION = 'veyra-v1.4.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
