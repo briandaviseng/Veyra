@@ -27,7 +27,7 @@ export function biomeWeights(x, z) {
     else if (d < d2) { d2 = d; i2 = i; }
   }
   const edge = Math.sqrt(d2) - Math.sqrt(d1);
-  const t = smoothstep(0, 420, edge); // wide, organic ecotones
+  const t = smoothstep(0, 420, edge);
   return { a: BIOME_SEEDS[i1][2], b: BIOME_SEEDS[i2][2], t: 0.5 + t * 0.5 };
 }
 export function biomeAt(x, z) { return biomeWeights(x, z).a; }
@@ -49,7 +49,7 @@ export function heightAt(x, z) {
   const w = biomeWeights(x, z);
   let h = lerp(biomeHeight(w.b, x, z), biomeHeight(w.a, x, z), w.t);
   h += fbm(n2, x * 0.006, z * 0.006, 3) * 6;
-  h += fbm(n3, x * 0.021, z * 0.021, 2) * 1.8; // fine ground relief
+  h += fbm(n3, x * 0.021, z * 0.021, 2) * 1.8;
   const rim = smoothstep(WORLD.half * 0.62, WORLD.half * 0.97, r);
   h += ridged(n3, x * 0.0012 + 9, z * 0.0012 - 4, 4) * 500 * rim;
   const d = Math.abs(x - riverX(z));
@@ -86,7 +86,6 @@ const tmpA = new THREE.Color(), tmpB = new THREE.Color();
 
 export function biomeColor(h, slope, x, z, out) {
   const w = biomeWeights(x, z);
-  // Multi-scale mottling reads as ground cover rather than flat polygons.
   const macro = fbm(n2, x * 0.0035, z * 0.0035, 3) * 0.5 + 0.5;
   const micro = fbm(n3, x * 0.035, z * 0.035, 2) * 0.5 + 0.5;
   const v = clamp(macro * 0.65 + micro * 0.35, 0, 1);
@@ -94,7 +93,6 @@ export function biomeColor(h, slope, x, z, out) {
   tmpB.lerpColors(GA[w.b], GB[w.b], v);
   out.lerpColors(tmpB, tmpA, w.t);
 
-  // Moss creeps across gentle ground.
   if (slope < 0.35 && h > WORLD.waterY + 1) out.lerp(C.moss, smoothstep(0.35, 0.05, slope) * 0.22 * v);
 
   if (h < WORLD.waterY - 3) out.lerp(C.deep, 0.88);
@@ -119,7 +117,6 @@ export function biomeColor(h, slope, x, z, out) {
     if (db < 110) out.lerp(C.scorch, smoothstep(110, 40, db) * 0.9);
   }
 
-  // Crevice shading + gentle per-patch value break-up.
   const ao = 1 - 0.2 * smoothstep(0.25, 0.95, slope) - 0.06 * (1 - micro);
   const j = ao * (1 + fbm(n3, x * 0.05, z * 0.05, 1) * 0.06);
   out.r = clamp(out.r * j, 0, 1); out.g = clamp(out.g * j, 0, 1); out.b = clamp(out.b * j, 0, 1);
@@ -169,12 +166,14 @@ export function buildTerrain(scene) {
   heightTex.minFilter = heightTex.magFilter = THREE.LinearFilter;
   heightTex.needsUpdate = true;
 
+  // Aerial map: north (+Z) at top, and +X to the LEFT — the correct
+  // handedness for a top-down view, matching the on-screen view direction.
   const MS = 384;
   const mc = document.createElement('canvas'); mc.width = mc.height = MS;
   const mctx = mc.getContext('2d');
   const img = mctx.createImageData(MS, MS);
   for (let j = 0; j < MS; j++) for (let i = 0; i < MS; i++) {
-    const x = -WORLD.half + (i / (MS - 1)) * WORLD.size;
+    const x = WORLD.half - (i / (MS - 1)) * WORLD.size;
     const z = WORLD.half - (j / (MS - 1)) * WORLD.size;
     const h = heightAt(x, z);
     biomeColor(h, 0.3, x, z, col);
