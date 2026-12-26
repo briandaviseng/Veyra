@@ -1,13 +1,14 @@
-/* VEYRA service worker v1.5.1 — natural right-stick look, persistent minimap,
-   corrected map handedness, auto-hiding gamepad layout card.
+/* VEYRA service worker v1.6.0 — shared height field, titan groves, tiled
+   vegetation, island chains, wildlife, reactive night wake.
    Purges older caches on activate; stale-while-revalidate for same-origin assets. */
-const VERSION = 'veyra-v1.5.1';
+const VERSION = 'veyra-v1.6.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/app.js', './js/config.js', './js/state.js', './js/audio.js', './js/spotify.js',
   './js/utils/math.js', './js/utils/noise.js', './js/utils/textures.js',
-  './js/world/terrain.js', './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
+  './js/world/terrain.js', './js/world/tiles.js', './js/world/wake.js', './js/world/wildlife.js',
+  './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
   './js/world/floating.js', './js/world/decor.js', './js/world/world.js',
   './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
   './js/entities/arrows.js', './js/entities/enemies.js',
