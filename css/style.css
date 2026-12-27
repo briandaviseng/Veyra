@@ -292,11 +292,11 @@ body[data-mode="dead"] #death{display:flex}
 .music-foot a:hover{text-decoration:underline}
 .music-note{font:400 11px/1.6 var(--ui);color:var(--muted);opacity:.85}
 /* ---------- big map ---------- */
-#bigmap{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:54;display:none;flex-direction:column;gap:10px;padding:16px;border-radius:18px;border:1px solid transparent;background:linear-gradient(rgba(8,14,32,.96),rgba(8,14,32,.96)) padding-box,linear-gradient(140deg,var(--cyan),var(--violet)) border-box;box-shadow:0 24px 80px rgba(0,0,0,.75)}
+#bigmap{box-sizing:border-box;max-width:96vw;max-height:98vh;max-height:98dvh;position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:54;display:none;flex-direction:column;gap:10px;padding:16px;border-radius:18px;border:1px solid transparent;background:linear-gradient(rgba(8,14,32,.96),rgba(8,14,32,.96)) padding-box,linear-gradient(140deg,var(--cyan),var(--violet)) border-box;box-shadow:0 24px 80px rgba(0,0,0,.75)}
 #bigmap.open{display:flex}
 #bigmap header{display:flex;align-items:center;justify-content:space-between;gap:20px}
 #bigmap h3{display:flex;align-items:center;gap:8px;font:700 13px var(--disp);letter-spacing:.14em;color:var(--cyan)}
-#bigmap-canvas{width:min(512px,84vw);height:min(512px,84vw);border-radius:12px;border:1px solid var(--line)}
+#bigmap-canvas{width:min(512px,84vw,calc(100vh - 132px));height:min(512px,84vw,calc(100vh - 132px));width:min(512px,84vw,calc(100dvh - 132px));height:min(512px,84vw,calc(100dvh - 132px));align-self:center;border-radius:12px;border:1px solid var(--line)}
 #map-legend{display:flex;gap:14px;flex-wrap:wrap;font:500 11px var(--ui);color:var(--muted)}
 #map-legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
 /* ---------- fatal ---------- */
@@ -332,4 +332,11 @@ body[data-mode="dead"] #death{display:flex}
 @media (prefers-reduced-motion:reduce){
   .aurora,.load-logo,.lock-diamond,.bar.bond.full .bar-fill{animation:none}
   *{transition-duration:.01ms!important}
+}
+
+/* short landscape screens: tighten the map card so nothing is cut off */
+@media (max-height:520px){
+  #bigmap{padding:8px 12px;gap:6px;border-radius:14px}
+  #bigmap-canvas{width:min(512px,84vw,calc(100vh - 104px));height:min(512px,84vw,calc(100vh - 104px));width:min(512px,84vw,calc(100dvh - 104px));height:min(512px,84vw,calc(100dvh - 104px))}
+  #map-legend{justify-content:center;gap:10px;font-size:10px}
 }
