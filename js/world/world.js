@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { buildHeightField, buildTerrain } from './terrain.js';
 import { buildWater } from './water.js';
 import { buildSky } from './sky.js';
@@ -6,6 +7,7 @@ import { buildIslands } from './floating.js';
 import { buildCrags } from './crags.js';
 import { buildDecor } from './decor.js';
 import { buildWildlife } from './wildlife.js';
+import './haze.js';
 import { Wake } from './wake.js';
 import { QUALITY } from '../config.js';
 
@@ -17,9 +19,9 @@ export async function buildWorld(scene, renderer, onProgress) {
   await yieldFrame();
   await buildHeightField((f) => onProgress(0.06 + f * 0.2, 'Surveying the ground…'), yieldFrame);
 
-  const terrain = buildTerrain(scene);
+  const terrain = await buildTerrain(scene, yieldFrame);
   onProgress(0.28, 'Carving the glowing rivers…'); await yieldFrame();
-  const water = buildWater(scene, terrain.heightTex);
+  const water = buildWater(scene, terrain.heightTex, terrain.colorTex);
   const sky = buildSky(scene);
   onProgress(0.34, 'Growing the luminous forest…'); await yieldFrame();
   const flora = await buildFlora(scene, (f) => onProgress(0.34 + f * 0.3, 'Growing the luminous forest…'), yieldFrame);
@@ -28,7 +30,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   const crags = buildCrags(scene, flora);
   const decor = buildDecor(scene);
   onProgress(0.74, 'Waking the herds…'); await yieldFrame();
-  const wildlife = buildWildlife(scene, flora.roosts, islands.list);
+  const wildlife = buildWildlife(scene, islands.list);
+
+  // grow the ground around the first take-off before the sky opens
+  const spawn = new THREE.Vector3(0, 220, -1500);
+  onProgress(0.75, 'Raising the canopy…'); await yieldFrame();
+  terrain.update(spawn, 999);
+  await flora.forest.prewarm(spawn, yieldFrame, (f) => onProgress(0.75 + f * 0.01, 'Raising the canopy…'));
+  wildlife.prewarm(spawn);
 
   let elapsed = 0;
   const api = {
@@ -39,20 +48,22 @@ export async function buildWorld(scene, renderer, onProgress) {
     seedsActive: false,
     update(dt, camera, playerPos) {
       elapsed += dt;
+      terrain.update(playerPos);
       sky.update(dt, camera, playerPos);
       const night = sky.atmos.night;
       Wake.update(dt, playerPos, night);
       water.update(elapsed, sky.atmos);
-      flora.update(dt, elapsed, night, camera, playerPos);
+      flora.update(dt, elapsed, night, camera, playerPos, sky.atmos);
       flora.seeds.update(dt, elapsed, playerPos, api.seedsActive);
       islands.update(elapsed, dt, night);
-      crags.update(elapsed);
-      decor.update(dt, night);
+      crags.update(elapsed, playerPos);
+      decor.update(dt, night, playerPos);
       wildlife.update(dt, playerPos, night);
     },
     setQuality(q) {
       const Q = QUALITY[q] || QUALITY.high;
-      flora.setDensity(Q.flora, Q.spores);
+      flora.setDensity(Q.flora, Q.spores, q);
+      crags.setDensity(Q.flora);
       decor.setDensity(Q.flora);
       wildlife.setDensity(Q.flora);
       sky.setCloudCount(Q.clouds);

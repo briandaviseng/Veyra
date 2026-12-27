@@ -30,7 +30,7 @@ export function rockify(mat, { all = false } = {}) {
           green = max(green, smoothstep(0.26, 0.16, patchy) * 0.75);
           stone *= 0.7 + 1.0 * patchy;
           vec3 rockCol = mix(stone, moss, green);
-          float amt = ${all ? '1.0' : 'smoothstep(0.82, 0.55, abs(rn.y))'};
+          float amt = ${all ? '1.0' : 'smoothstep(0.7, 0.46, abs(rn.y))'};
           diffuseColor.rgb = mix(diffuseColor.rgb, rockCol, amt);
         }`)
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * 0.11;');

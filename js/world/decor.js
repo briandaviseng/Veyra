@@ -1,7 +1,7 @@
 // Valley mist and god rays. Hanging moss now lives in the tiled flora field.
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
-import { heightAt, biomeAt, groveAt } from './terrain.js';
+import { heightAt, groveAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, TAU, lerp } from '../utils/math.js';
 
@@ -10,56 +10,76 @@ export function buildDecor(scene) {
   const group = new THREE.Group();
   scene.add(group);
 
+  // Mist banks and light shafts live in a window around the rider and wrap with it.
+  const SPAN = 4200;
+  const wrap = (v, c) => c + ((((v - c + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2;
+
   const mists = [];
   const mistMat = new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xcfe8e2, transparent: true, opacity: 0.14, depthWrite: false });
-  for (let i = 0; i < 40; i++) {
-    let x = 0, z = 0, h = 999, tries = 0;
-    while (h > 40 && tries < 60) { x = randRange(rng, -3600, 3600); z = randRange(rng, -3600, 3600); h = heightAt(x, z); tries++; }
+  for (let i = 0; i < 46; i++) {
     const sp = new THREE.Sprite(mistMat.clone());
-    sp.position.set(x, Math.max(h, WORLD.waterY) + 5 + rng() * 12, z);
-    const s = 340 + rng() * 460;
-    sp.scale.set(s, s * 0.26, 1);
+    const s = 300 + rng() * 420;
+    sp.scale.set(s, s * 0.24, 1);
     sp.material.rotation = (rng() - 0.5) * 0.08;
     group.add(sp);
-    mists.push({ sp, base: sp.position.x, y0: sp.position.y, ph: rng() * TAU });
+    mists.push({ sp, x: rng() * SPAN, z: rng() * SPAN, lift: 6 + rng() * 26, y0: 0, ph: rng() * TAU, on: true });
   }
 
   const rays = [];
-  const rayGeo = new THREE.PlaneGeometry(34, 300);
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffe6b0, transparent: true, opacity: 0.06, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
-  for (let i = 0; i < 26; i++) {
-    let x = 0, z = 0, ok = false, tries = 0;
-    while (!ok && tries < 80) {
-      x = randRange(rng, -3400, 3400); z = randRange(rng, -3400, 3400);
-      const b = biomeAt(x, z);
-      ok = (b === 0 || b === 3 || b === 7) && heightAt(x, z) > WORLD.waterY + 2 && groveAt(x, z) > 0.35;
-      tries++;
-    }
-    if (!ok) continue;
+  const cv = document.createElement('canvas'); cv.width = 64; cv.height = 128;
+  const g2 = cv.getContext('2d');
+  const gx = g2.createLinearGradient(0, 0, 64, 0);
+  gx.addColorStop(0, 'rgba(255,255,255,0)'); gx.addColorStop(0.5, 'rgba(255,255,255,1)'); gx.addColorStop(1, 'rgba(255,255,255,0)');
+  g2.fillStyle = gx; g2.fillRect(0, 0, 64, 128);
+  g2.globalCompositeOperation = 'destination-in';
+  const gy = g2.createLinearGradient(0, 0, 0, 128);
+  gy.addColorStop(0, 'rgba(0,0,0,0)'); gy.addColorStop(0.35, 'rgba(0,0,0,1)'); gy.addColorStop(1, 'rgba(0,0,0,0.15)');
+  g2.fillStyle = gy; g2.fillRect(0, 0, 64, 128);
+  const rayTex = new THREE.CanvasTexture(cv);
+  const rayGeo = new THREE.PlaneGeometry(44, 260);
+  const rayMat = new THREE.MeshBasicMaterial({ map: rayTex, color: 0xffe2a8, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+  for (let i = 0; i < 34; i++) {
     const m = new THREE.Mesh(rayGeo, rayMat.clone());
-    m.position.set(x, heightAt(x, z) + 140, z);
-    m.rotation.y = rng() * TAU;
-    m.rotation.z = (rng() - 0.5) * 0.22;
+    m.rotation.set(0, rng() * TAU, (rng() - 0.5) * 0.4);
     group.add(m);
-    rays.push(m);
+    rays.push({ m, x: rng() * SPAN, z: rng() * SPAN, ok: false, on: true });
   }
+
+  function settle(o, x, z) {
+    o.x = x; o.z = z;
+    const h = heightAt(x, z);
+    if (o.sp) {
+      o.sp.visible = o.on && h < 220;
+      o.y0 = Math.max(h, WORLD.waterY) + o.lift;
+      o.sp.position.set(x, o.y0, z);
+    } else {
+      o.ok = h > WORLD.waterY && h < 200 && groveAt(x, z) > 0.3;
+      o.m.visible = o.on && o.ok;
+      o.m.position.set(x, h + 110, z);
+    }
+  }
+  [...mists, ...rays].forEach(o => settle(o, wrap(o.x, 0), wrap(o.z, -1500)));
 
   let elapsed = 0;
   return {
     group,
     setDensity(f) {
-      mists.forEach((m, i) => m.sp.visible = i < Math.round(mists.length * Math.max(0.45, f)));
-      rays.forEach((r, i) => r.visible = i < Math.round(rays.length * Math.max(0.4, f)));
+      mists.forEach((m, i) => { m.on = i < Math.round(mists.length * Math.max(0.45, f)); settle(m, m.x, m.z); });
+      rays.forEach((r, i) => { r.on = i < Math.round(rays.length * Math.max(0.4, f)); settle(r, r.x, r.z); });
     },
-    update(dt, night) {
+    update(dt, night, pos) {
       elapsed += dt;
+      for (const o of [...mists, ...rays]) {
+        const x = wrap(o.x, pos.x), z = wrap(o.z, pos.z);
+        if (Math.abs(x - o.x) > 1 || Math.abs(z - o.z) > 1) settle(o, x, z);
+      }
       for (const m of mists) {
-        m.sp.position.x = m.base + Math.sin(elapsed * 0.05 + m.ph) * 45;
+        m.sp.position.x = m.x + Math.sin(elapsed * 0.05 + m.ph) * 45;
         m.sp.position.y = m.y0 + Math.sin(elapsed * 0.11 + m.ph) * 1.6;
         m.sp.material.opacity = lerp(0.14, 0.2, night) * (0.8 + 0.2 * Math.sin(elapsed * 0.2 + m.ph));
       }
-      const rayA = (1 - night) * 0.065;
-      for (const r of rays) r.material.opacity = rayA * (0.7 + 0.3 * Math.sin(elapsed * 0.3 + r.position.x));
+      const rayA = (1 - night) * 0.11;
+      for (const r of rays) r.m.material.opacity = rayA * (0.6 + 0.4 * Math.sin(elapsed * 0.3 + r.x));
     }
   };
 }

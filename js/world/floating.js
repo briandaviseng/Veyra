@@ -6,7 +6,8 @@ import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
-import { leafCluster, twoSided } from './flora.js';
+import { foliageMaterial } from './foliage.js';
+import { curtainGeo, gardenGeo, topTreeGeo } from './crags.js';
 import { rockify } from './rock.js';
 
 const dummy = new THREE.Object3D();
@@ -22,19 +23,26 @@ export async function buildIslands(scene, yieldFrame) {
   const linkRocks = [];
   const roots = [];
 
-  const mossMat = new THREE.MeshStandardMaterial({ map: TEX.leaf, roughness: 0.9, emissive: 0x0a3a30, emissiveIntensity: 0.2 });
   const barkMat = new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 });
   const vineMat = new THREE.MeshStandardMaterial({ color: 0x19c8b4, emissive: 0x19c8b4, emissiveIntensity: 0.4, roughness: 0.7 });
   const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 2.2) });
   const rockMat = rockify(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), { all: true });
-  const leafMat = twoSided(new THREE.MeshStandardMaterial({ map: TEX.leafCard, color: 0x9be07a, alphaTest: 0.5, roughness: 0.92, emissive: 0x0c2a14, emissiveIntensity: 0.3 }));
-  const drapeMat = new THREE.MeshStandardMaterial({ map: TEX.drape, color: 0xa8e08a, alphaTest: 0.45, roughness: 0.95, emissive: 0x10301a, emissiveIntensity: 0.35, side: THREE.DoubleSide });
-  const tuftGeo = leafCluster(mulberry32(3), 8.5, 7);
-  const drapeCard = new THREE.PlaneGeometry(1, 1); drapeCard.translate(0, -0.5, 0);
-  for (let i = 0; i < drapeCard.attributes.normal.count; i++) drapeCard.attributes.normal.setXYZ(i, 0, 0.2, 1);
+  const leafMat = foliageMaterial();
+  const gardens = gardenGeo(171), curtains = curtainGeo(172), crownTree = topTreeGeo();
+  const greens = [0x5fe08c, 0x3fd0a8, 0x86ec6a, 0x45c0b8, 0x6ad87a, 0xa8e860];
+  const col3 = new THREE.Color();
+  // instanced plants that ride along with their island
+  const plant = (parent, geo, n, radius, place) => {
+    const m = new THREE.InstancedMesh(geo, leafMat, n);
+    for (let i = 0; i < n; i++) {
+      place(dummy, i); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+      m.setColorAt(i, col3.set(greens[rng() * greens.length | 0]));
+    }
+    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -radius * 0.5, 0), radius * 3);
+    parent.add(m);
+    return m;
+  };
 
-  const trunkGeo = new THREE.CylinderGeometry(0.4, 0.9, 9, 5, 1, true); trunkGeo.translate(0, 4.5, 0);
-  const canopyGeo = new THREE.IcosahedronGeometry(4.6, 0); canopyGeo.scale(1, 0.7, 1);
   const vineGeo = new THREE.CylinderGeometry(0.1, 0.24, 1, 4); vineGeo.translate(0, -0.5, 0);
   const tipGeo = new THREE.SphereGeometry(0.35, 5, 4);
 
@@ -45,14 +53,15 @@ export async function buildIslands(scene, yieldFrame) {
       const g = new THREE.Group();
       g.position.set(s.x, s.y, s.z);
 
-      const geo = new THREE.IcosahedronGeometry(s.r, 2);
+      const geo = new THREE.IcosahedronGeometry(s.r, 4);
       const pos = geo.attributes.position;
       const colors = new Float32Array(pos.count * 3);
       const v = new THREE.Vector3();
       for (let i = 0; i < pos.count; i++) {
         v.set(pos.getX(i), pos.getY(i), pos.getZ(i));
         const n = fbm(noise, v.x * 0.02 + ci * 9 + ii, v.z * 0.02 + v.y * 0.015, 3);
-        v.multiplyScalar(1 + n * 0.22);
+        const crag = fbm(noise, v.x * 0.075 + ii * 3, v.y * 0.05 + v.z * 0.075, 2);
+        v.multiplyScalar(1 + n * 0.22 + crag * 0.09);
         if (v.y > s.r * 0.28) v.y = s.r * 0.28 + n * s.r * 0.06;
         if (v.y < 0) {
           const t = -v.y / s.r;
@@ -70,38 +79,36 @@ export async function buildIslands(scene, yieldFrame) {
       rock.castShadow = true;
       g.add(rock);
 
-      const tufts = new THREE.InstancedMesh(tuftGeo, leafMat, 60);
-      const hangs = new THREE.InstancedMesh(drapeCard, drapeMat, 70);
-      tufts.frustumCulled = hangs.frustumCulled = false; tufts.castShadow = true;
-      for (let i = 0; i < 60; i++) {
-        const a = rng() * TAU, rim = i >= 36;
-        const r = s.r * (rim ? randRange(rng, 0.86, 1.02) : Math.sqrt(rng()) * 0.85);
-        dummy.position.set(Math.cos(a) * r, s.r * (rim ? randRange(rng, -0.05, 0.24) : 0.32), Math.sin(a) * r);
-        dummy.rotation.set(0, rng() * TAU, 0); dummy.scale.setScalar(s.r / 150 * randRange(rng, 1.0, 2.4));
-        dummy.updateMatrix(); tufts.setMatrixAt(i, dummy.matrix);
-      }
-      for (let i = 0; i < 70; i++) {
-        const a = rng() * TAU, r = s.r * randRange(rng, 0.9, 1.03);
-        dummy.position.set(Math.cos(a) * r, s.r * randRange(rng, -0.1, 0.24), Math.sin(a) * r);
-        dummy.rotation.set(0, Math.PI / 2 - a, 0); dummy.scale.set(randRange(rng, 10, 26), randRange(rng, 0.2, 0.6) * s.r, 1);
-        dummy.updateMatrix(); hangs.setMatrixAt(i, dummy.matrix);
-      }
-      g.add(tufts, hangs);
-
       const topY = s.r * 0.28;
-      const nv = 6;
-      const trunks = new THREE.InstancedMesh(trunkGeo, barkMat, nv);
-      const canopies = new THREE.InstancedMesh(canopyGeo, mossMat, nv);
-      trunks.frustumCulled = canopies.frustumCulled = false;
-      for (let i = 0; i < nv; i++) {
-        const a = rng() * TAU, r = rng() * s.r * 0.5, sc = randRange(rng, 0.8, 1.9);
-        dummy.position.set(Math.cos(a) * r, topY - 1, Math.sin(a) * r);
-        dummy.rotation.set(0, rng() * TAU, 0); dummy.scale.setScalar(sc);
-        dummy.updateMatrix(); trunks.setMatrixAt(i, dummy.matrix);
-        dummy.position.y = topY + 8 * sc; dummy.updateMatrix(); canopies.setMatrixAt(i, dummy.matrix);
-      }
-      trunks.instanceMatrix.needsUpdate = canopies.instanceMatrix.needsUpdate = true;
-      g.add(trunks, canopies);
+      // shrubs over the plateau and rim
+      plant(g, gardens, 46, s.r, (d, i) => {
+        const a = rng() * TAU, rim = i >= 26;
+        const r = s.r * (rim ? randRange(rng, 0.88, 1.04) : Math.sqrt(rng()) * 0.85);
+        d.position.set(Math.cos(a) * r, s.r * (rim ? randRange(rng, -0.04, 0.22) : 0.29), Math.sin(a) * r);
+        d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(s.r / 150 * randRange(rng, 0.8, 1.9));
+      });
+      // gardens clinging to the flanks
+      plant(g, gardens, 34, s.r, (d) => {
+        const a = rng() * TAU, o = randRange(rng, 0.08, 0.72) * s.r;
+        const r = Math.sqrt(s.r * s.r - o * o) * Math.max(0.06, 1 - 0.85 * o / s.r) * 0.97;
+        d.position.set(Math.cos(a) * r, -o * 2.1, Math.sin(a) * r);
+        d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(s.r / 150 * randRange(rng, 0.6, 1.5));
+      });
+      // trees on top
+      plant(g, crownTree, 14, s.r, (d) => {
+        const a = rng() * TAU, r = Math.sqrt(rng()) * s.r * 0.72;
+        d.position.set(Math.cos(a) * r, topY - 1, Math.sin(a) * r);
+        d.rotation.set(0, rng() * TAU, 0); d.scale.setScalar(randRange(rng, 0.6, 1.5));
+      });
+      // long moss and vines trailing from the rim and underside
+      plant(g, curtains, 44, s.r, (d, i) => {
+        const a = rng() * TAU, under = i >= 28;
+        const r = s.r * (under ? randRange(rng, 0.3, 0.62) : randRange(rng, 0.92, 1.05));
+        d.position.set(Math.cos(a) * r, s.r * (under ? randRange(rng, -0.75, -0.3) : randRange(rng, -0.08, 0.2)), Math.sin(a) * r);
+        d.rotation.set(0, Math.PI / 2 - a, 0);
+        const w = randRange(rng, 1.0, 2.2) * Math.max(0.7, s.r / 140);
+        d.scale.set(w, w * randRange(rng, 1.0, 2.6), w);
+      });
 
       const vines = new THREE.InstancedMesh(vineGeo, vineMat, 12);
       const tips = new THREE.InstancedMesh(tipGeo, tipMat, 12);
@@ -211,7 +218,6 @@ export async function buildIslands(scene, yieldFrame) {
     update(t, dt, night) {
       for (const u of fallUniforms) u.uTime.value = t;
       vineMat.emissiveIntensity = 0.3 + night * 1.4;
-      mossMat.emissiveIntensity = 0.15 + night * 0.6;
       for (const isl of islands) {
         isl.g.position.y = isl.baseY + Math.sin(t * 0.12 + isl.phase) * 5;
         isl.g.rotation.y += dt * 0.002;
