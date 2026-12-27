@@ -203,7 +203,7 @@ export class HUD {
 
   drawMinimap() {
     const ctx = this.mctx, size = this.minimap.width / this.dpr;
-    const p = this.gp.player, span = 1700;
+    const p = this.gp.player, span = 2200;
     const src = this.world.minimapCanvas;
     const sScale = src.width / WORLD.size;
     const sx = (WORLD.half - p.pos.x) * sScale - span / 2 * sScale;
