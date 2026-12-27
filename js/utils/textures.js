@@ -17,9 +17,49 @@ function canvasTex(size, draw, { repeat = true, srgb = true } = {}) {
   return t;
 }
 
+function cv(size, h) {
+  const c = document.createElement('canvas');
+  c.width = size; c.height = h || size;
+  return c;
+}
+function tex(canvas, { repeat = true, srgb = true } = {}) {
+  const t = new THREE.CanvasTexture(canvas);
+  if (srgb) t.colorSpace = THREE.SRGBColorSpace;
+  if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+// Low-res fbm field upscaled — cheap organic mottling under crisp detail.
+function mottle(ctx, size, noise, freq, alpha, tint) {
+  const n = 192, c = cv(n), g = c.getContext('2d');
+  const img = g.createImageData(n, n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const v = fbm(noise, x * freq, y * freq, 4) * 0.5 + 0.5;
+    const i = (y * n + x) * 4;
+    img.data[i] = tint[0] * v; img.data[i + 1] = tint[1] * v; img.data[i + 2] = tint[2] * v;
+    img.data[i + 3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.globalCompositeOperation = 'overlay';
+  ctx.drawImage(c, 0, 0, size, size);
+  ctx.restore();
+}
+
+// Overlapping scale rows: albedo, bump and roughness drawn from one layout.
+function scaleField(size, cols, rows, paint) {
+  const cw = size / cols, ch = size / rows;
+  for (let r = -1; r <= rows; r++) {
+    const off = (r & 1) ? cw * 0.5 : 0;
+    for (let c = -1; c <= cols; c++) {
+      paint(c * cw + off, r * ch, cw, ch, r, c);
+    }
+  }
+}
+
 export function buildTextures(renderer) {
   const aniso = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-  const n1 = makeNoise2D(11), n2 = makeNoise2D(23), n3 = makeNoise2D(47);
+  const n1 = makeNoise2D(11), n2 = makeNoise2D(23), n3 = makeNoise2D(47), n4 = makeNoise2D(83);
   const rng = mulberry32(99);
 
   TEX.detail = canvasTex(256, (ctx, s) => {
@@ -123,102 +163,6 @@ export function buildTextures(renderer) {
       }
     }
   }, { repeat: false });
-
-  // Green body skin with crimson/orange dorsal bands.
-  TEX.skin = canvasTex(512, (ctx, s) => {
-    const g = ctx.createLinearGradient(0, 0, 0, s);
-    g.addColorStop(0, '#2f7a33'); g.addColorStop(0.45, '#4f9a3f'); g.addColorStop(1, '#d8e8c0');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(10,40,14,0.24)'; ctx.lineWidth = 2;
-    for (let y = 0; y < s; y += 14) {
-      const off = (y / 14) % 2 ? 12 : 0;
-      for (let x = -12; x < s + 12; x += 24) {
-        ctx.beginPath(); ctx.arc(x + off, y, 12, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-      }
-    }
-    for (let i = 0; i < 5; i++) {
-      const y = 26 + i * 40;
-      const gr = ctx.createLinearGradient(0, y, s, y + 60);
-      gr.addColorStop(0, 'rgba(192,57,43,0.6)'); gr.addColorStop(1, 'rgba(230,126,34,0.55)');
-      ctx.fillStyle = gr;
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.quadraticCurveTo(s * 0.5, y + 46, s, y + 8);
-      ctx.lineTo(s, y + 22); ctx.quadraticCurveTo(s * 0.5, y + 62, 0, y + 16); ctx.fill();
-    }
-    ctx.fillStyle = 'rgba(230,126,34,0.5)';
-    for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc(rng() * s, 60 + rng() * 200, 3 + rng() * 5, 0, 7); ctx.fill(); }
-  });
-
-  // Crimson head / chest map (reference ikran head).
-  TEX.skinHead = canvasTex(256, (ctx, s) => {
-    const g = ctx.createLinearGradient(0, 0, 0, s);
-    g.addColorStop(0, '#a83226'); g.addColorStop(0.6, '#c94f2a'); g.addColorStop(1, '#e8b06a');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(60,14,10,0.35)'; ctx.lineWidth = 2;
-    for (let y = 0; y < s; y += 10) {
-      const off = (y / 10) % 2 ? 8 : 0;
-      for (let x = -8; x < s + 8; x += 16) {
-        ctx.beginPath(); ctx.arc(x + off, y, 8, 0.15 * Math.PI, 0.85 * Math.PI); ctx.stroke();
-      }
-    }
-    ctx.strokeStyle = 'rgba(230,126,34,0.7)'; ctx.lineWidth = 6;
-    for (let i = 0; i < 4; i++) {
-      ctx.beginPath(); ctx.moveTo(0, 30 + i * 52);
-      ctx.quadraticCurveTo(s * 0.5, 50 + i * 52, s, 26 + i * 52); ctx.stroke();
-    }
-  });
-
-  TEX.skinGlow = canvasTex(512, (ctx, s) => {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#7dfcff';
-    for (let i = 0; i < 5; i++) {
-      const y = 40 + i * 42;
-      for (let x = 14; x < s; x += 34) { ctx.beginPath(); ctx.arc(x, y + 18 + Math.sin(x * 0.05) * 12, 3.4, 0, 7); ctx.fill(); }
-    }
-  });
-
-  // Green membrane, crimson leading edge, orange spots, dark finger veins.
-  TEX.membrane = canvasTex(512, (ctx, s) => {
-    const g = ctx.createLinearGradient(0, 0, s, 0);
-    g.addColorStop(0, '#2f8f3a'); g.addColorStop(0.7, '#5fb843'); g.addColorStop(1, '#8fd94f');
-    ctx.fillStyle = g; ctx.fillRect(0, 0, s, s);
-    const edge = ctx.createLinearGradient(0, 0, 0, s);
-    edge.addColorStop(0, 'rgba(192,57,43,0.85)'); edge.addColorStop(0.25, 'rgba(192,57,43,0.25)'); edge.addColorStop(0.5, 'rgba(192,57,43,0)');
-    ctx.fillStyle = edge; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(10,44,16,0.6)'; ctx.lineWidth = 5;
-    for (let i = 0; i < 7; i++) {
-      ctx.beginPath(); ctx.moveTo(0, s * 0.5);
-      ctx.quadraticCurveTo(s * 0.5, s * (i / 6), s, s * (i / 6)); ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(230,126,34,0.4)';
-    for (let i = 0; i < 30; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s * 0.6, 6 + rng() * 16, 0, 7); ctx.fill(); }
-  });
-
-  TEX.memGlow = canvasTex(512, (ctx, s) => {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = '#38f2ff'; ctx.lineWidth = 3;
-    for (let i = 0; i < 7; i++) {
-      ctx.beginPath(); ctx.moveTo(0, s * 0.5);
-      ctx.quadraticCurveTo(s * 0.5, s * (i / 6), s, s * (i / 6)); ctx.stroke();
-    }
-    ctx.strokeStyle = '#ff3fd4'; ctx.lineWidth = 6;
-    ctx.beginPath(); ctx.moveTo(s - 4, 0); ctx.lineTo(s - 4, s); ctx.stroke();
-  });
-
-  TEX.rider = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#4a86e8'; ctx.fillRect(0, 0, s, s);
-    ctx.strokeStyle = 'rgba(20,50,130,0.7)'; ctx.lineWidth = 9;
-    for (let i = 0; i < 7; i++) {
-      ctx.beginPath(); ctx.moveTo(0, i * 38);
-      ctx.quadraticCurveTo(s * 0.5, i * 38 + 26, s, i * 38); ctx.stroke();
-    }
-    ctx.strokeStyle = 'rgba(192,57,43,0.55)'; ctx.lineWidth = 5;
-    ctx.beginPath(); ctx.moveTo(0, 120); ctx.quadraticCurveTo(s * 0.5, 150, s, 116); ctx.stroke();
-  });
-  TEX.riderGlow = canvasTex(256, (ctx, s) => {
-    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
-    ctx.fillStyle = '#9ff8ff';
-    for (let i = 0; i < 60; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s, 2.2, 0, 7); ctx.fill(); }
-  });
 
   // Gray spire rock with strata + moss speckle (reference floating mountains).
   TEX.rock = canvasTex(256, (ctx, s) => {
@@ -328,6 +272,264 @@ export function buildTextures(renderer) {
     }
     ctx.putImageData(img, 0, 0);
   }, { repeat: false, srgb: false });
+
+  /* ---------------- rider ---------------- */
+  TEX.rider = canvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#4a86e8'; ctx.fillRect(0, 0, s, s);
+    mottle(ctx, s, n4, 0.05, 0.35, [90, 150, 255]);
+    ctx.strokeStyle = 'rgba(20,50,130,0.7)'; ctx.lineWidth = 9;
+    for (let i = 0; i < 7; i++) {
+      ctx.beginPath(); ctx.moveTo(0, i * 38);
+      ctx.quadraticCurveTo(s * 0.5, i * 38 + 26, s, i * 38); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(192,57,43,0.55)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(0, 120); ctx.quadraticCurveTo(s * 0.5, 150, s, 116); ctx.stroke();
+  });
+  TEX.riderGlow = canvasTex(256, (ctx, s) => {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    ctx.fillStyle = '#9ff8ff';
+    for (let i = 0; i < 70; i++) { ctx.beginPath(); ctx.arc(rng() * s, rng() * s, 2.0, 0, 7); ctx.fill(); }
+  });
+
+  /* ---------------- VEYRA skin (albedo / bump / roughness) ---------------- */
+  const S = 1024, COLS = 58, ROWS = 74;
+  const belly = (x) => Math.exp(-Math.pow((x / S - 0.5) / 0.11, 2));
+
+  const skinC = cv(S), sc = skinC.getContext('2d');
+  const bumpC = cv(S), bc = bumpC.getContext('2d');
+  const roughC = cv(S), rc = roughC.getContext('2d');
+
+  const base = sc.createLinearGradient(0, 0, S, 0);
+  base.addColorStop(0.00, '#12452f');
+  base.addColorStop(0.16, '#1d6b3c');
+  base.addColorStop(0.34, '#2f8a45');
+  base.addColorStop(0.50, '#cfe3b4');
+  base.addColorStop(0.66, '#2f8a45');
+  base.addColorStop(0.84, '#1d6b3c');
+  base.addColorStop(1.00, '#12452f');
+  sc.fillStyle = base; sc.fillRect(0, 0, S, S);
+  mottle(sc, S, n4, 0.028, 0.5, [120, 190, 120]);
+
+  bc.fillStyle = '#808080'; bc.fillRect(0, 0, S, S);
+  rc.fillStyle = '#9a9a9a'; rc.fillRect(0, 0, S, S);
+
+  scaleField(S, COLS, ROWS, (x, y, w, h) => {
+    const b = belly(x);
+    const jr = (hash(x * 0.7, y * 1.3) - 0.5);
+    // albedo scale body
+    const g = sc.createLinearGradient(x, y, x, y + h);
+    const l = 1 + jr * 0.16;
+    g.addColorStop(0, `rgba(${Math.min(255, 200 * l)},${Math.min(255, 232 * l)},${Math.min(255, 178 * l)},${0.10 + b * 0.20})`);
+    g.addColorStop(0.55, 'rgba(255,255,255,0.02)');
+    g.addColorStop(1, `rgba(6,26,14,${0.20 - b * 0.10})`);
+    sc.fillStyle = g;
+    sc.beginPath(); sc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.52, h * 0.60, 0, 0, TAU); sc.fill();
+    sc.strokeStyle = `rgba(8,30,16,${0.22 - b * 0.12})`;
+    sc.lineWidth = 1.4;
+    sc.beginPath(); sc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.52, h * 0.60, 0, 0.08 * Math.PI, 0.92 * Math.PI); sc.stroke();
+    // bump: raised centre, dark seam
+    const bg = bc.createRadialGradient(x + w * 0.5, y + h * 0.42, 1, x + w * 0.5, y + h * 0.55, w * 0.62);
+    bg.addColorStop(0, 'rgba(255,255,255,0.55)');
+    bg.addColorStop(0.65, 'rgba(150,150,150,0.25)');
+    bg.addColorStop(1, 'rgba(0,0,0,0.45)');
+    bc.fillStyle = bg;
+    bc.beginPath(); bc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.52, h * 0.60, 0, 0, TAU); bc.fill();
+    // roughness: seams rougher, belly smoother
+    rc.fillStyle = `rgba(${190 - b * 90},${190 - b * 90},${190 - b * 90},0.30)`;
+    rc.beginPath(); rc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.44, h * 0.50, 0, 0, TAU); rc.fill();
+  });
+
+  // crimson dorsal bands + amber spotting, running the length of the body
+  sc.save();
+  sc.globalCompositeOperation = 'multiply';
+  for (let i = 0; i < 6; i++) {
+    const y = 40 + i * 168;
+    const g = sc.createLinearGradient(0, y, S, y + 90);
+    g.addColorStop(0, 'rgba(150,34,26,0.92)');
+    g.addColorStop(0.22, 'rgba(196,62,32,0.55)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0)');
+    g.addColorStop(0.78, 'rgba(196,62,32,0.55)');
+    g.addColorStop(1, 'rgba(150,34,26,0.92)');
+    sc.fillStyle = g;
+    sc.beginPath();
+    sc.moveTo(0, y); sc.quadraticCurveTo(S * 0.5, y + 62, S, y + 10);
+    sc.lineTo(S, y + 46); sc.quadraticCurveTo(S * 0.5, y + 104, 0, y + 34);
+    sc.closePath(); sc.fill();
+  }
+  sc.restore();
+  sc.save();
+  sc.globalCompositeOperation = 'screen';
+  for (let i = 0; i < 220; i++) {
+    const x = rng() * S, y = rng() * S;
+    if (belly(x) > 0.4) continue;
+    const r = 3 + rng() * 9;
+    const g = sc.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,150,54,0.55)');
+    g.addColorStop(1, 'rgba(255,110,30,0)');
+    sc.fillStyle = g; sc.beginPath(); sc.arc(x, y, r, 0, TAU); sc.fill();
+  }
+  sc.restore();
+  // ventral plates
+  sc.save();
+  sc.globalAlpha = 0.35;
+  for (let y = 0; y < S; y += 26) {
+    sc.fillStyle = 'rgba(238,246,214,0.5)';
+    sc.fillRect(S * 0.40, y, S * 0.20, 15);
+    sc.fillStyle = 'rgba(120,140,96,0.35)';
+    sc.fillRect(S * 0.40, y + 15, S * 0.20, 3);
+  }
+  sc.restore();
+
+  TEX.skin = tex(skinC);
+  TEX.skinBump = tex(bumpC, { srgb: false });
+  TEX.skinRough = tex(roughC, { srgb: false });
+
+  TEX.skinGlow = canvasTex(512, (ctx, s) => {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i < 6; i++) {
+      const y = 34 + i * 84;
+      for (let x = 10; x < s; x += 26) {
+        const b = Math.exp(-Math.pow((x / s - 0.5) / 0.12, 2));
+        if (b > 0.35) continue;
+        ctx.fillStyle = 'rgba(125,252,255,0.95)';
+        ctx.beginPath(); ctx.arc(x, y + 16 + Math.sin(x * 0.06) * 10, 2.6, 0, TAU); ctx.fill();
+      }
+    }
+  });
+
+  /* ---------------- VEYRA head plates ---------------- */
+  const H = 512;
+  const headC = cv(H), hc = headC.getContext('2d');
+  const hg = hc.createLinearGradient(0, 0, 0, H);
+  hg.addColorStop(0, '#7d1f18');
+  hg.addColorStop(0.35, '#b83822');
+  hg.addColorStop(0.72, '#d9622c');
+  hg.addColorStop(1, '#e8b06a');
+  hc.fillStyle = hg; hc.fillRect(0, 0, H, H);
+  mottle(hc, H, n2, 0.04, 0.4, [220, 130, 90]);
+  const headBumpC = cv(H), hbc = headBumpC.getContext('2d');
+  hbc.fillStyle = '#808080'; hbc.fillRect(0, 0, H, H);
+  scaleField(H, 34, 40, (x, y, w, h) => {
+    const g = hc.createLinearGradient(x, y, x, y + h);
+    g.addColorStop(0, 'rgba(255,196,130,0.16)');
+    g.addColorStop(1, 'rgba(52,10,6,0.30)');
+    hc.fillStyle = g;
+    hc.beginPath(); hc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.54, h * 0.62, 0, 0, TAU); hc.fill();
+    hc.strokeStyle = 'rgba(48,10,6,0.34)'; hc.lineWidth = 1.3;
+    hc.beginPath(); hc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.54, h * 0.62, 0, 0.06 * Math.PI, 0.94 * Math.PI); hc.stroke();
+    const bg = hbc.createRadialGradient(x + w * 0.5, y + h * 0.4, 1, x + w * 0.5, y + h * 0.55, w * 0.64);
+    bg.addColorStop(0, 'rgba(255,255,255,0.6)');
+    bg.addColorStop(1, 'rgba(0,0,0,0.5)');
+    hbc.fillStyle = bg;
+    hbc.beginPath(); hbc.ellipse(x + w * 0.5, y + h * 0.55, w * 0.54, h * 0.62, 0, 0, TAU); hbc.fill();
+  });
+  hc.save();
+  hc.globalCompositeOperation = 'screen';
+  hc.strokeStyle = 'rgba(255,168,70,0.55)'; hc.lineWidth = 7;
+  for (let i = 0; i < 5; i++) {
+    hc.beginPath(); hc.moveTo(0, 40 + i * 104);
+    hc.quadraticCurveTo(H * 0.5, 74 + i * 104, H, 34 + i * 104); hc.stroke();
+  }
+  hc.restore();
+  TEX.head = tex(headC);
+  TEX.headBump = tex(headBumpC, { srgb: false });
+
+  /* ---------------- wing membrane ---------------- */
+  const MW = 1024, MH = 512;
+  const memC = cv(MW, MH), mc = memC.getContext('2d');
+  const mg = mc.createLinearGradient(0, 0, 0, MH);
+  mg.addColorStop(0.00, '#1d5f36');
+  mg.addColorStop(0.28, '#2f8f43');
+  mg.addColorStop(0.68, '#4fae55');
+  mg.addColorStop(1.00, '#79c96a');
+  mc.fillStyle = mg; mc.fillRect(0, 0, MW, MH);
+  mottle(mc, MW, n3, 0.02, 0.35, [140, 210, 140]);
+  // leading-edge crimson wash
+  const lead = mc.createLinearGradient(0, 0, 0, MH * 0.34);
+  lead.addColorStop(0, 'rgba(168,44,28,0.85)');
+  lead.addColorStop(0.55, 'rgba(190,70,34,0.30)');
+  lead.addColorStop(1, 'rgba(190,70,34,0)');
+  mc.fillStyle = lead; mc.fillRect(0, 0, MW, MH * 0.34);
+  // amber ocelli along the leading third
+  for (let i = 0; i < 90; i++) {
+    const x = rng() * MW, y = rng() * MH * 0.42, r = 5 + rng() * 16;
+    const g = mc.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, 'rgba(255,158,58,0.5)');
+    g.addColorStop(0.6, 'rgba(214,92,32,0.22)');
+    g.addColorStop(1, 'rgba(214,92,32,0)');
+    mc.fillStyle = g; mc.beginPath(); mc.arc(x, y, r, 0, TAU); mc.fill();
+  }
+  // primary veins fan from the wrist toward the trailing edge
+  const memBumpC = cv(MW, MH), mbc = memBumpC.getContext('2d');
+  mbc.fillStyle = '#7a7a7a'; mbc.fillRect(0, 0, MW, MH);
+  const vein = (ctx2, x0, y0, x1, y1, w, col) => {
+    ctx2.strokeStyle = col; ctx2.lineWidth = w; ctx2.lineCap = 'round';
+    ctx2.beginPath(); ctx2.moveTo(x0, y0);
+    ctx2.quadraticCurveTo((x0 + x1) * 0.5 + 26, (y0 + y1) * 0.5, x1, y1);
+    ctx2.stroke();
+  };
+  for (let i = 0; i <= 9; i++) {
+    const x = (i / 9) * MW;
+    vein(mc, MW * 0.5, 6, x, MH, 7, 'rgba(12,44,22,0.55)');
+    vein(mc, MW * 0.5, 6, x, MH, 2.4, 'rgba(190,232,168,0.30)');
+    vein(mbc, MW * 0.5, 6, x, MH, 8, 'rgba(255,255,255,0.55)');
+  }
+  for (let r = 1; r <= 6; r++) {
+    const y = (r / 7) * MH;
+    vein(mc, 0, y, MW, y + 16, 2.2, 'rgba(12,44,22,0.30)');
+    vein(mbc, 0, y, MW, y + 16, 3, 'rgba(210,210,210,0.35)');
+  }
+  // alpha: solid at the arm, thinning to the trailing edge and tips
+  const alphaC = cv(MW, MH), ac = alphaC.getContext('2d');
+  ac.drawImage(memC, 0, 0);
+  const ad = ac.getImageData(0, 0, MW, MH);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const v = y / MH, u = x / MW;
+    const edge = Math.min(1, Math.min(u, 1 - u) * 9);
+    let a = 255 * (1.0 - v * 0.13) * (0.82 + 0.18 * edge);
+    a *= 0.90 + 0.10 * fbm(n1, x * 0.02, y * 0.02, 2);
+    ad.data[(y * MW + x) * 4 + 3] = Math.max(0, Math.min(255, a));
+  }
+  ac.putImageData(ad, 0, 0);
+  TEX.membrane = tex(alphaC, { repeat: false });
+  TEX.memBump = tex(memBumpC, { repeat: false, srgb: false });
+
+  TEX.memGlow = canvasTex(512, (ctx, s) => {
+    ctx.fillStyle = '#000'; ctx.fillRect(0, 0, s, s);
+    for (let i = 0; i <= 9; i++) {
+      const x = (i / 9) * s;
+      ctx.strokeStyle = 'rgba(56,242,255,0.85)'; ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.moveTo(s * 0.5, 4);
+      ctx.quadraticCurveTo((s * 0.5 + x) * 0.5 + 13, s * 0.5, x, s); ctx.stroke();
+    }
+    ctx.strokeStyle = 'rgba(255,63,212,0.75)'; ctx.lineWidth = 5;
+    ctx.beginPath(); ctx.moveTo(2, s); ctx.lineTo(s - 2, s); ctx.stroke();
+  }, { repeat: false });
+
+  /* ---------------- eye ---------------- */
+  TEX.eye = canvasTex(128, (ctx, s) => {
+    ctx.clearRect(0, 0, s, s);
+    const c = s / 2;
+    const g = ctx.createRadialGradient(c, c, 3, c, c, c - 4);
+    g.addColorStop(0, '#ffe9a8');
+    g.addColorStop(0.45, '#ffb02e');
+    g.addColorStop(0.82, '#a8560c');
+    g.addColorStop(1, '#2a1404');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(c, c, c - 4, 0, TAU); ctx.fill();
+    ctx.strokeStyle = 'rgba(60,26,4,0.55)'; ctx.lineWidth = 1.2;
+    for (let i = 0; i < 40; i++) {
+      const a = (i / 40) * TAU;
+      ctx.beginPath();
+      ctx.moveTo(c + Math.cos(a) * 12, c + Math.sin(a) * 12);
+      ctx.lineTo(c + Math.cos(a) * (c - 8), c + Math.sin(a) * (c - 8));
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#08060a';
+    ctx.beginPath(); ctx.ellipse(c, c, 6.5, c - 12, 0, 0, TAU); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath(); ctx.ellipse(c - 13, c - 16, 7, 5, -0.5, 0, TAU); ctx.fill();
+  }, { repeat: false });
 
   for (const k of Object.keys(TEX)) TEX[k].anisotropy = aniso;
 }
