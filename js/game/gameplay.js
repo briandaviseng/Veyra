@@ -23,6 +23,7 @@ function islandRadius(c, py) {
   return Math.sqrt(c.r * c.r - orig * orig) * Math.max(0.06, 1 - 0.85 * orig / c.r);
 }
 
+const SPH = new THREE.Vector3();
 export class Gameplay {
   constructor(deps) {
     Object.assign(this, deps);
@@ -34,12 +35,14 @@ export class Gameplay {
     };
     this.right = new THREE.Vector3(-1, 0, 0);
     this.look = { yaw: 0, pitch: 0, idle: 9 };
-    this.camPos = new THREE.Vector3(0, 226, -1516);
+    this.camPos = new THREE.Vector3(0, 224, -1512);
     this.camLook = new THREE.Vector3();
-    this.fov = 62;
+    this.fov = 58;
     this.cd = 0; this.invuln = 0; this.grazeCd = 0; this.roarCd = 0;
     this.rollT = 0; this.rollDir = 1; this.rollCd = 0; this.flapAnim = 0;
-    this.shake = 0; this.camMode = 0; this.camModes = [{ d: 14, h: 4.6 }, { d: 24, h: 8 }, { d: 11, h: 3 }];
+    this.shake = 0; this.camMode = 0;
+    // tighter chase: the Veyra fills the frame
+    this.camModes = [{ d: 10.5, h: 3.2 }, { d: 17, h: 5.5 }, { d: 8.2, h: 2.2 }];
     this.target = null;
     this.playT = 0; this.calmT = 6; this.eventIdx = 0; this.lastSite = -1;
     this.hitStop = 0; this.dyingT = 0; this.boundsWarnT = 0; this.healToastT = 0;
@@ -70,9 +73,9 @@ export class Gameplay {
     this.scene.add(this.ringMesh);
     const dummy = new THREE.Object3D();
     for (let i = 0; i < RING_COUNT; i++) {
-      const z = -3300 + i * (6600 / (RING_COUNT - 1));
+      const z = -6400 + i * (12800 / (RING_COUNT - 1));
       const x = riverX(z) + Math.sin(i * 1.3) * 60;
-      const y = WORLD.waterY + 46 + (Math.sin(i * 0.9) * 0.5 + 0.5) * 60;
+      const y = Math.max(WORLD.waterY, heightAt(x, z)) + 52 + (Math.sin(i * 0.9) * 0.5 + 0.5) * 60;
       this.rings.push({ pos: new THREE.Vector3(x, y, z), phase: i * 0.7 });
       dummy.position.set(x, y, z);
       dummy.rotation.set(0, Math.atan2(riverX(z + 12) - riverX(z - 12), 24), 0);
@@ -109,6 +112,11 @@ export class Gameplay {
     return out.set(Math.sin(y) * Math.cos(pt), Math.sin(pt), Math.cos(y) * Math.cos(pt));
   }
 
+  backlight() {
+    const a = this.world.sky.atmos;
+    return clamp(F.dot(a.lightDir), 0, 1) * (1 - a.night) * 0.9;
+  }
+
   // Solid trunks (tapered cylinders) and island silhouettes.
   resolveColliders(pos, isCamera) {
     for (const c of this.world.colliders) {
@@ -138,9 +146,10 @@ export class Gameplay {
           pos.z = c.z + dz / d * rad;
         }
       } else {
-        V1.copy(pos).sub(c.pos);
-        const d = V1.length(), min = c.r + (isCamera ? 2 : 5);
-        if (d < min && d > 0.01) pos.copy(c.pos).addScaledVector(V1.divideScalar(d), min);
+        // its own scratch vector: the camera passes V1 in as pos
+        SPH.copy(pos).sub(c.pos);
+        const d = SPH.length(), min = c.r + (isCamera ? 2 : 5);
+        if (d < min && d > 0.01) pos.copy(c.pos).addScaledVector(SPH.divideScalar(d), min);
       }
     }
   }
@@ -364,12 +373,13 @@ export class Gameplay {
       let bd = 1e9;
       SITES.bases.forEach((b, i) => { const d = Math.hypot(b.x - this.player.pos.x, b.z - this.player.pos.z); if (d < bd) { bd = d; idx = i; } });
       site = SITES.bases[idx];
-    } else if (type === 'raze') {
-      do { idx = (Math.random() * SITES.bases.length) | 0; } while (idx === this.lastSite);
-      site = SITES.bases[idx];
     } else {
-      do { idx = (Math.random() * SITES.trees.length) | 0; } while (idx === this.lastSite);
-      site = SITES.trees[idx];
+      // the map is wide: choose among the three closest, never the same one twice
+      const list = type === 'raze' ? SITES.bases : SITES.trees, p = this.player.pos;
+      const near = list.map((q, i) => ({ i, d: Math.hypot(q.x - p.x, q.z - p.z) }))
+        .filter(o => o.i !== this.lastSite).sort((m, n) => m.d - n.d).slice(0, 3);
+      idx = near[(Math.random() * near.length) | 0].i;
+      site = list[idx];
     }
     this.lastSite = idx;
     this.eventIdx++;
@@ -627,7 +637,7 @@ export class Gameplay {
     this.dragon.update(dt, {
       speed: p.speed, boost: this.flapAnim > 0, bank: p.bank, pitch: p.pitch,
       surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false,
-      dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0)
+      dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0), backlight: this.backlight()
     });
     let aimYaw = 0, aimPitch = 0;
     if (this.target) {
@@ -761,20 +771,20 @@ export class Gameplay {
   updateCamera(dt, rollSpin = 0) {
     const p = this.player, S = State.settings;
     const mode = this.camModes[this.camMode];
-    const dist = mode.d * S.camDist * (this.aiming ? 0.72 : 1);
+    const dist = mode.d * S.camDist * (this.aiming ? 0.78 : 1);
     this.camForward(FC);
     V1.copy(p.pos).addScaledVector(FC, -dist).addScaledVector(UP, mode.h);
-    const camH = heightAt(V1.x, V1.z) + 2;
+    const camH = heightAt(V1.x, V1.z) + 1.8;
     if (V1.y < camH) V1.y = camH;
     this.resolveColliders(V1, true);
-    this.camPos.x = damp(this.camPos.x, V1.x, 6, dt);
-    this.camPos.y = damp(this.camPos.y, V1.y, 6, dt);
-    this.camPos.z = damp(this.camPos.z, V1.z, 6, dt);
+    this.camPos.x = damp(this.camPos.x, V1.x, 7, dt);
+    this.camPos.y = damp(this.camPos.y, V1.y, 7, dt);
+    this.camPos.z = damp(this.camPos.z, V1.z, 7, dt);
     this.camera.position.copy(this.camPos);
-    V2.copy(p.pos).addScaledVector(FC, 26).addScaledVector(UP, 2);
-    this.camLook.x = damp(this.camLook.x, V2.x, 8, dt);
-    this.camLook.y = damp(this.camLook.y, V2.y, 8, dt);
-    this.camLook.z = damp(this.camLook.z, V2.z, 8, dt);
+    V2.copy(p.pos).addScaledVector(FC, 16).addScaledVector(UP, 1.4);
+    this.camLook.x = damp(this.camLook.x, V2.x, 9, dt);
+    this.camLook.y = damp(this.camLook.y, V2.y, 9, dt);
+    this.camLook.z = damp(this.camLook.z, V2.z, 9, dt);
     this.camera.lookAt(this.camLook);
     this.camera.rotation.z += p.bank * 0.14 + rollSpin * 0.25;
     if (this.shake > 0 && S.shake) {
@@ -784,7 +794,7 @@ export class Gameplay {
     }
     this.shake = Math.max(0, this.shake - dt * 1.8);
     const speedNorm = clamp((p.speed - 7) / 100, 0, 1);
-    const targetFov = this.aiming ? 46 : 62 + speedNorm * 18 + (this.camMode === 2 ? 6 : 0);
+    const targetFov = this.aiming ? 42 : 58 + speedNorm * 16 + (this.camMode === 2 ? 5 : 0);
     this.fov = damp(this.fov, targetFov, 5, dt);
     this.camera.fov = this.fov;
     this.camera.updateProjectionMatrix();
@@ -808,7 +818,7 @@ export class Gameplay {
     this.rider.update(dt, 0, 0, 0, this.world.sky.atmos.night, false);
     if (Math.random() < 0.5) this.fx.smokeTrail(p.pos);
     this.enemies.update(dt, p, this.world.sky.atmos.night, true);
-    V1.copy(p.pos).addScaledVector(F, -30).addScaledVector(UP, 12);
+    V1.copy(p.pos).addScaledVector(F, -24).addScaledVector(UP, 9);
     this.camPos.lerp(V1, 1 - Math.exp(-2 * dt));
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(p.pos);
@@ -840,21 +850,21 @@ export class Gameplay {
     V1.copy(p.pos).add(F);
     this.dragon.group.lookAt(V1);
     this.dragon.group.rotateZ(p.bank);
-    this.dragon.update(dt, { speed: p.speed, bank: p.bank, pitch: p.pitch, night: this.world.sky.atmos.night });
+    this.dragon.update(dt, { speed: p.speed, bank: p.bank, pitch: p.pitch, night: this.world.sky.atmos.night, backlight: this.backlight() });
     this.rider.update(dt, 0, 0, p.bank, this.world.sky.atmos.night, false);
     const side = Math.sin(this.menuAngle * 1.7) * 0.9;
-    V1.copy(p.pos).addScaledVector(F, -24);
+    V1.copy(p.pos).addScaledVector(F, -18);
     V2.set(-Math.cos(p.yaw), 0, Math.sin(p.yaw));
-    V1.addScaledVector(V2, side * 15).addScaledVector(UP, 9);
+    V1.addScaledVector(V2, side * 11).addScaledVector(UP, 6.5);
     const camH = heightAt(V1.x, V1.z) + 3;
     if (V1.y < camH) V1.y = camH;
     this.resolveColliders(V1, true);
     this.camPos.lerp(V1, 1 - Math.exp(-2.5 * dt));
     this.camera.position.copy(this.camPos);
-    V2.copy(p.pos).addScaledVector(F, 12);
+    V2.copy(p.pos).addScaledVector(F, 9);
     this.camLook.lerp(V2, 1 - Math.exp(-3 * dt));
     this.camera.lookAt(this.camLook);
-    this.camera.fov = damp(this.camera.fov, 58, 2, dt);
+    this.camera.fov = damp(this.camera.fov, 54, 2, dt);
     this.camera.updateProjectionMatrix();
     this.camera.getWorldQuaternion(CAMQ);
     this.updateRings();
@@ -868,7 +878,7 @@ export class Gameplay {
   updateDeath(dt) {
     const p = this.player;
     this.menuAngle += dt * 0.1;
-    V1.set(p.pos.x + Math.sin(this.menuAngle) * 32, p.pos.y + 14, p.pos.z + Math.cos(this.menuAngle) * 32);
+    V1.set(p.pos.x + Math.sin(this.menuAngle) * 26, p.pos.y + 11, p.pos.z + Math.cos(this.menuAngle) * 26);
     this.camPos.lerp(V1, 1 - Math.exp(-1.5 * dt));
     this.camera.position.copy(this.camPos);
     this.camera.lookAt(p.pos);
