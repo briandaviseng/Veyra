@@ -1,16 +1,18 @@
-// Central tuning + world layout for VEYRA — 8.4 km² across eight biomes.
+// Central tuning + world layout for VEYRA — a 16.8 km world across eight biomes.
 export const WORLD = {
-  size: 8400, half: 4200, waterY: 5.5,
-  bounds: 3900, ceiling: 900,
-  dayLength: 300,
+  size: 16800, half: 8400, waterY: 5.5,
+  bounds: 7900, ceiling: 900,
+  dayLength: 1200,
   seed: 1337,
-  fieldSeg: 512,
-  tile: 600
+  fieldSeg: 768,
+  tile: 1200
 };
+// Layout stretch: every landmark below was authored on the old 8.4 km map.
+const K = 2;
 
-export const RING_COUNT = 16;
+export const RING_COUNT = 30;
 
-export const riverX = (z) => 480 * Math.sin(z * 0.00075) + 260 * Math.sin(z * 0.0003 + 2.1);
+export const riverX = (z) => K * (480 * Math.sin(z / K * 0.00075) + 260 * Math.sin(z / K * 0.0003 + 2.1));
 
 export const BIOMES = [
   { name: 'Kinglor Rainforest', ga: 0x235c2e, gb: 0x2f7a38, rock: 0x4a4e58, tint: 0xffffff, fern: 0x57a83f, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
@@ -23,7 +25,7 @@ export const BIOMES = [
   { name: 'Rose Bloom',          ga: 0xb86a9e, gb: 0xd98fb8, rock: 0x8a5f7a, tint: 0xf2b2d9, fern: 0xf2b2d9, base: 18, amp: 26, ridge: 0,   forest: 0.60, shroom: true }
 ];
 
-export const BIOME_SEEDS = [
+const SEEDS = [
   [-1200,-3000,6],[400,-3300,6],[1800,-2800,6],[-2400,-2600,6],[2600,-3400,6],[-400,-2300,6],
   [-1800,-1900,0],[900,-2000,0],[2200,-1600,0],[-2800,-1200,0],[300,-1300,0],
   [-900,-1500,7],[1500,-900,7],[-2000,-300,7],[2800,-2200,7],
@@ -33,8 +35,9 @@ export const BIOME_SEEDS = [
   [3000,300,4],[3300,-800,4],[2600,1400,4],[-3000,-200,4],
   [-3300,600,5],[-3500,-800,5],[-2800,2200,5],[-3600,3000,5]
 ];
+export const BIOME_SEEDS = SEEDS.map(([x, z, b]) => [x * K, z * K, b]);
 
-export const ISLAND_CHAINS = [
+const CHAINS = [
   [
     { x: -2600, z: -2400, y: 400, r: 190 },
     { x: -2050, z: -2050, y: 462, r: 150 },
@@ -55,42 +58,35 @@ export const ISLAND_CHAINS = [
     { x: 2100, z: 1300, y: 452, r: 150 }
   ]
 ];
+export const ISLAND_CHAINS = CHAINS.map(c => c.map(i => ({ x: i.x * K, z: i.z * K, y: i.y, r: i.r * 1.25 })));
 export const ISLANDS = ISLAND_CHAINS.flat();
 
 export const SITES = {
   trees: [
-    { x: 900, z: -2000, name: 'Aylora of the Vale' },
-    { x: 1200, z: 1500, name: 'Aylora of the Golden Field' },
-    { x: -600, z: -200, name: 'Aylora of the Steppe' },
-    { x: -800, z: 3000, name: 'Aylora of the Mist' },
-    { x: -400, z: -2600, name: 'Aylora of the Reef' },
-    { x: 1500, z: -900, name: 'Aylora of the Bloom' }
+    { x: 1800, z: -4000, name: 'Aylora of the Vale' },
+    { x: 2400, z: 3000, name: 'Aylora of the Golden Field' },
+    { x: -1200, z: -400, name: 'Aylora of the Steppe' },
+    { x: -1600, z: 6000, name: 'Aylora of the Mist' },
+    { x: -800, z: -5200, name: 'Aylora of the Reef' },
+    { x: 3000, z: -1800, name: 'Aylora of the Bloom' }
   ],
   bases: [
-    { x: 3000, z: 300, name: 'Harvester KX-3' },
-    { x: 3300, z: -800, name: 'Drill Platform AM-7' },
-    { x: -300, z: 1700, name: 'Harvester KX-9' },
-    { x: 2200, z: 900, name: 'Extraction Yard R-2' },
-    { x: 800, z: 300, name: 'Drill Platform VE-1' },
-    { x: 700, z: 3300, name: 'Harvester KX-12' },
-    { x: 1800, z: -2800, name: 'Dredge Platform SL-4' },
-    { x: -1800, z: -1900, name: 'Logger Camp TN-8' }
+    { x: 6000, z: 600, name: 'Harvester KX-3' },
+    { x: 6600, z: -1600, name: 'Drill Platform AM-7' },
+    { x: -600, z: 3400, name: 'Harvester KX-9' },
+    { x: 4400, z: 1800, name: 'Extraction Yard R-2' },
+    { x: 1600, z: 600, name: 'Drill Platform VE-1' },
+    { x: 1400, z: 6600, name: 'Harvester KX-12' },
+    { x: 3600, z: -5600, name: 'Dredge Platform SL-4' },
+    { x: -3600, z: -3800, name: 'Logger Camp TN-8' }
   ],
   islands: ISLANDS
 };
 
+// Titans and spirit seeds are placed once; everything else streams in around the rider.
 export const FLORA = {
-  giants: 84,
-  canopy: 34000,
-  understory: 16000,
-  palms: 3200,
-  mushrooms: 2800,
-  ferns: 30000,
-  reeds: 4200,
-  lilies: 1800,
-  boulders: 1400,
-  pines: 900,
-  vines: 3000
+  giants: 720,
+  seeds: 200
 };
 
 export const QUALITY = {
@@ -134,7 +130,7 @@ export const FIELD_NOTES = [
   { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 390 km/h', 'BOND ∞'] },
   { kind: 'FIELD NOTE · THE LAND', name: 'Titan Grove', body: 'Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The rivers and gorges beneath them are the old flight lanes.', stats: ['150 m TITANS', '8 BIOMES', '13 SPIRES'] },
   { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light — anywhere in the column, canopy included — and wounds close.', stats: ['HEAL COLUMN 70 m', 'TENDRILS 72', 'AGE ???'] },
-  { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Grazing herds break and run when you swoop low and fast. Roosting flocks burst out of the canopy in a single sheet of wings. Neither is prey — they are the world noticing you.', stats: ['10 HERDS', '12 FLOCKS', 'SKITTISH'] },
+  { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Sailbacks graze the clearings, stilt-waders work the shallows, mantles ride the warm air. Swoop low and fast and herds run and flocks scatter. None is prey — they are the world noticing you.', stats: ['HERDS', 'FLOCKS', 'SKITTISH'] },
   { kind: 'FIELD NOTE · THE SKY', name: 'Vayu the Wanderer', body: 'The banded gas giant that Lumara orbits. It hangs in the sky day and night, storm-eye open. The floating spires drift in its pull like slow breath.', stats: ['ALWAYS WATCHING', 'STORM EYE', 'TIDE OF STONE'] }
 ];
 

@@ -49,7 +49,7 @@ function setupRenderer() {
   renderer.toneMappingExposure = 1.06;
   renderer.setClearColor(0x060a18);
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 0.5, 9000);
+  camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 1, 14500);
   camera.position.set(0, 226, -1524);
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
