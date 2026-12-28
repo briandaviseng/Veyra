@@ -1,6 +1,6 @@
-/* VEYRA service worker v3.0.0 — the Kinglor forest at true scale,
+/* VEYRA service worker v3.2.0 — the Kinglor forest at true scale,
    canopy you can fly under. Purges older caches; SWR for same-origin assets. */
-const VERSION = 'veyra-v3.1.0';
+const VERSION = 'veyra-v3.2.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
@@ -9,7 +9,7 @@ const SHELL = [
   './js/world/terrain.js', './js/world/tiles.js', './js/world/foliage.js', './js/world/forest.js', './js/world/haze.js', './js/world/kinglor.js', './js/world/canopy.js', './js/world/range.js', './js/world/wake.js', './js/world/wildlife.js',
   './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
   './js/world/floating.js', './js/world/crags.js', './js/world/rock.js', './js/world/decor.js', './js/world/world.js',
-  './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
+  './js/entities/particles.js', './js/entities/dragon.js', './js/entities/dragonGeo.js', './js/entities/dragonSkin.js', './js/entities/rider.js',
   './js/entities/arrows.js', './js/entities/enemies.js',
   './js/game/controls.js', './js/game/gameplay.js',
   './js/ui/hud.js', './js/ui/menus.js', './js/ui/pad.js'
