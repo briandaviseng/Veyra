@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { Wake, WAKE_N } from './wake.js';
+import { AIR, AIR_GLSL } from './haze.js';
 
 export function buildWater(scene, heightTex, colorTex) {
   const geo = new THREE.PlaneGeometry(WORLD.size, WORLD.size, 48, 48);
@@ -17,7 +18,8 @@ export function buildWater(scene, heightTex, colorTex) {
     uColor: { value: colorTex },
     uWaterY: { value: WORLD.waterY },
     uHalf: { value: WORLD.half }, uSize: { value: WORLD.size },
-    uWake: Wake.uWake
+    uWake: Wake.uWake,
+    ...AIR
   };
   const mat = new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false,
@@ -34,6 +36,7 @@ export function buildWater(scene, heightTex, colorTex) {
       uniform sampler2D uHeight, uColor;
       uniform vec4 uWake[${WAKE_N}];
       varying vec3 vWorld;
+      ${AIR_GLSL}
 
       float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vnoise(vec2 p){
@@ -118,8 +121,9 @@ export function buildWater(scene, heightTex, colorTex) {
         col += vec3(0.16, 0.62, 0.72) * wake * uNight * 0.6;
         col += vec3(0.55, 0.95, 1.0) * pow(wake, 3.0) * uNight * 0.25;
 
+        col *= mix(vec3(1.0), vec3(0.3, 0.4, 0.6), airShade(vWorld));
         float fog = 1.0 - exp(-uFogDensity*uFogDensity*dist*dist);
-        fog = clamp(fog + (1.0 - exp(-max(dist - 70.0, 0.0)*0.0008))*0.34, 0.0, 1.0);
+        fog = clamp(fog + (1.0 - exp(-max(dist - 90.0, 0.0)*0.0007))*0.28, 0.0, 1.0);
         col = mix(col, uFogColor, fog);
         float alpha = mix(0.74, 0.97, smoothstep(0.2, 3.0, depth)) + fres*0.04;
         alpha *= smoothstep(-0.3, 0.25, depth);

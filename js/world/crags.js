@@ -1,10 +1,11 @@
 // Rock stacks, mossy natural arches, moss curtains, lianas and waterfalls.
 import * as THREE from 'three';
-import { WORLD, SITES, riverX } from '../config.js';
+import { WORLD, SITES, SPAWN, riverX } from '../config.js';
+import { KARST, RIDGES, RIVER_SPANS, RING_PATH, mapPoint, riverDist, clearingAt, cliffSide, boundaryZ } from './kinglor.js';
 import { heightAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
-import { mulberry32, randRange, TAU } from '../utils/math.js';
+import { mulberry32, randRange, shuffle, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
 import { Geo, crown, strand, foliageMaterial } from './foliage.js';
 import { rockify } from './rock.js';
@@ -15,24 +16,50 @@ const BARK = [0.3, 0.25, 0.18];
 const REGION = 1400;          // vegetation is batched per region so it can be culled
 const SEE = 2600;
 
-function stackGeo(seed) {
+// The fallen giants that stride over the central lakes: [map x, y of one foot, of the other, rise, thickness]
+const GREAT_ARCHES = [
+  [626, 584, 660, 601, 0.46, 34], [648, 626, 678, 598, 0.40, 29], [680, 576, 703, 601, 0.52, 27],
+  [606, 614, 634, 588, 0.44, 23], [668, 636, 698, 620, 0.55, 24], [640, 570, 672, 568, 0.50, 19]
+].map(([x1, y1, x2, y2, rise, thick]) => {
+  const [ax, az] = mapPoint(x1, y1), [bx, bz] = mapPoint(x2, y2);
+  return { x: (ax + bx) / 2, z: (az + bz) / 2, dx: (bx - ax) / 2, dz: (bz - az) / 2, span: Math.hypot(bx - ax, bz - az), k: rise, thick, great: true };
+});
+// is this spot under one of their feet?
+const underGreat = (x, z, pad) => GREAT_ARCHES.some(a => [-1, 1].some(e => Math.hypot(x - a.x - a.dx * e, z - a.z - a.dz * e) < pad));
+
+const domeK = (t) => t > 0.82 ? Math.sqrt(Math.max(0.015, 1 - ((t - 0.82) / 0.182) ** 2)) : 1;
+const shape = (t) => profile(t) * domeK(t);
+
+// A weathered pillar: domed crown, fluted flanks, soft ledges. One open grid,
+// so the normals run smoothly right round it.
+function stackGeo(seed, COLS = 22, ROWS = 24) {
   const noise = makeNoise2D(seed);
-  const g = new THREE.CylinderGeometry(1, 1, 1, 13, 16, false);
-  g.translate(0, 0.5, 0);
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
-    const r = Math.hypot(x, z);
-    if (r < 0.01) { p.setY(i, y > 0.5 ? 1.02 : 0); continue; }
-    const a = Math.atan2(z, x);
-    const lump = fbm(noise, Math.cos(a) * 1.8 + y * 0.7, Math.sin(a) * 1.8 + y * 3.1, 3);
-    const ledge = Math.round(y * 9 + fbm(noise, a * 0.8, y, 2)) % 3 === 0 ? 1.09 : 0.95;
-    const k = profile(y) * (1 + lump * 0.3) * ledge;
-    p.setX(i, x * k); p.setZ(i, z * k);
+  const pos = [], idx = [];
+  for (let j = 0; j <= ROWS; j++) {
+    const t = j / ROWS;
+    const dome = domeK(t);
+    for (let i = 0; i < COLS; i++) {
+      const a = i / COLS * TAU, c = Math.cos(a), sn = Math.sin(a);
+      const lump = fbm(noise, c * 1.6 + t * 1.3, sn * 1.6 + t * 3.4, 3);
+      const flute = fbm(noise, c * 4.2 + 7, sn * 4.2 + t * 0.9, 2);
+      const ledge = Math.sin(t * 31 + lump * 5) * 0.035;
+      const k = profile(t) * dome * (1 + lump * 0.46 + flute * 0.2 + ledge);
+      pos.push(c * k, t + lump * 0.035 * (t > 0.05 ? 1 : 0), sn * k);
+    }
   }
-  const flat = g.toNonIndexed();
-  flat.computeVertexNormals();
-  return flat;
+  for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
+    const a = j * COLS + i, b = j * COLS + (i + 1) % COLS, d = a + COLS, e = b + COLS;
+    idx.push(a, d, b, b, d, e);
+  }
+  const top = pos.length / 3;
+  pos.push(0, 1.015, 0);
+  for (let i = 0; i < COLS; i++) idx.push(ROWS * COLS + i, top, ROWS * COLS + (i + 1) % COLS);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  return g;
 }
 
 // ---------- hanging and clinging growth, built once and instanced ----------
@@ -78,16 +105,31 @@ export function buildCrags(scene, flora) {
 
   // ---------- placement: groves of stone ----------
   const pts = [];
-  const fits = (x, z, R) => !(Math.abs(x - riverX(z)) < 130 + R || nearSite(x, z, 200 + R) || pts.some(p => Math.hypot(x - p.x, z - p.z) < (R + p.R) * 2.1));
-  const addStack = (x, z, R, H) => {
-    const h = heightAt(x, z);
-    if (h > 330) return false;
-    pts.push({ x, z, R, H, y: h - 10, v: pts.length % 4, rot: rng() * TAU });
-    return true;
-  };
-  // a few landmarks in view of the first take-off, then clusters across the map
-  const centres = [[-640, -1100], [820, -700], [-300, -2500], [1100, -2100]];
-  while (centres.length < 46) centres.push([randRange(rng, -limit, limit), randRange(rng, -limit, limit)]);
+  const nearPath = (x, z, r) => RING_PATH.some(([ax, az]) => Math.hypot(x - ax, z - az) < r);
+  const crowded = (x, z, R) => pts.some(p => Math.hypot(x - p.x, z - p.z) < (R + p.R) * 1.3);
+  const push = (x, z, R, H, y, kind) => pts.push({ x, z, R, H, y, kind, v: pts.length % 2, rot: rng() * TAU });
+
+  // Rising Spires: great slender towers of rock standing far out of the canopy
+  {
+    const [cx, cz] = mapPoint(882, 803);
+    for (let made = 0, guard = 0; made < 36 && guard < 900; guard++) {
+      const giant = made < 11;
+      const a = rng() * TAU, q = Math.pow(rng(), giant ? 0.6 : 0.5);
+      const x = cx + Math.cos(a) * q * 1150, z = cz + Math.sin(a) * q * 800;
+      const R = giant ? randRange(rng, 76, 118) : randRange(rng, 28, 56);
+      if (riverDist(x, z) < R * 1.2 + 8 || nearSite(x, z, 150 + R) || nearPath(x, z, R + 90) || crowded(x, z, R)) continue;
+      push(x, z, R, giant ? randRange(rng, 520, 780) : randRange(rng, 220, 440), heightAt(x, z) - 16, 'spire');
+      made++;
+    }
+  }
+
+  // bare stacks on the northern plains
+  const north = (x, z, R) => !(cliffSide(x, z) < 260 + R || Math.abs(x - riverX(z)) < 130 + R || nearSite(x, z, 200 + R) || crowded(x, z, R));
+  const centres = [];
+  while (centres.length < 34) {
+    const x = randRange(rng, -limit, limit), z = randRange(rng, -limit, limit);
+    if (cliffSide(x, z) > 400) centres.push([x, z]);
+  }
   for (const [cx, cz] of centres) {
     let made = 0;
     const want = 4 + (rng() * 7 | 0);
@@ -95,23 +137,123 @@ export function buildCrags(scene, flora) {
       const x = cx + randRange(rng, -340, 340), z = cz + randRange(rng, -340, 340);
       const big = rng() < 0.2;
       const R = big ? randRange(rng, 34, 56) : randRange(rng, 11, 28);
-      if (!fits(x, z, R)) continue;
-      if (addStack(x, z, R, big ? randRange(rng, 190, 340) : randRange(rng, 60, 180))) made++;
+      if (!north(x, z, R)) continue;
+      const h = heightAt(x, z);
+      if (h > 330) continue;
+      push(x, z, R, big ? randRange(rng, 190, 340) : randRange(rng, 60, 180), h - 10, 'stack');
+      made++;
     }
   }
 
-  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true }), { all: true });
-  for (let v = 0; v < 4; v++) {
-    const list = pts.filter(p => p.v === v);
-    const m = new THREE.InstancedMesh(stackGeo(40 + v), rockMat, list.length);
-    m.frustumCulled = false; m.receiveShadow = true;
+  // Kinglor's rock-mound country
+  const fits = (x, z, R) => !(riverDist(x, z) < R * 1.1 + 6 || clearingAt(x, z) > 0.05 || nearSite(x, z, 170 + R) ||
+    Math.hypot(x - SPAWN.x, z - SPAWN.z) < 190 + R || nearPath(x, z, R + 70) || crowded(x, z, R) || underGreat(x, z, R + 70));
+  const mound = (x, z, big, tall = 1) => {
+    const R = big ? randRange(rng, 48, 78) : randRange(rng, 20, 44);
+    if (cliffSide(x, z) > -110 - R || !fits(x, z, R)) return false;
+    const h = heightAt(x, z);
+    push(x, z, R, (R * randRange(rng, 1.7, 3.3) + 22) * tall, h - 12, 'mound');
+    return true;
+  };
+  for (const e of KARST) {
+    const want = Math.round(Math.PI * e.rx * e.rz * e.d / (165 * 165));
+    let made = 0;
+    for (let guard = 0; made < want && guard < want * 8; guard++) {
+      const a = rng() * TAU, q = Math.sqrt(rng());
+      if (mound(e.x + Math.cos(a) * e.rx * q, e.z + Math.sin(a) * e.rz * q, rng() < 0.2)) made++;
+    }
+  }
+  const scatter = (count, x0, x1, z0, z1, tall, ok) => {
+    let made = 0;
+    for (let guard = 0; made < count && guard < count * 10; guard++) {
+      const x = randRange(rng, x0, x1), z = randRange(rng, z0, z1);
+      if (ok && !ok(x, z)) continue;
+      if (mound(x, z, rng() < 0.25, tall)) made++;
+    }
+  };
+  scatter(110, -2600, 5200, -8100, -6900, 1.0);                       // southern rim
+  scatter(70, 5400, 7300, -6800, -300, 1.5);                          // western heights
+  scatter(34, -5800, 4800, -6400, -900, 0.75);                        // lone sentinels
+  scatter(16, -4300, -1500, -7100, -5300, 1.0);                       // footstones round the Spires
+  scatter(26, -7800, -2800, -8200, -5200, 0.8, (x, z) => heightAt(x, z) < 3);   // sea stacks
+
+  // buttresses that break up the face of the great cliff
+  for (let x = -7000; x < 5400; x += randRange(rng, 70, 115)) {
+    const z = boundaryZ(x) + randRange(rng, -25, 20);
+    const R = randRange(rng, 28, 60);
+    if (riverDist(x, z) < R + 30 || Math.abs(x - riverX(z)) < 240 + R || nearSite(x, z, 180 + R) || nearPath(x, z, R + 90)) continue;
+    const top = heightAt(x, z + 130), base = heightAt(x, z - 100);
+    if (top - base < 60) continue;
+    push(x, z, R, (top - base) * randRange(rng, 0.66, 1.06) + 14, base - 12, 'mound');
+  }
+
+  // Stoneblade Ridge: long thin fins of rock standing along the crest
+  const blades = [];
+  for (const ridge of RIDGES) {
+    const tall = ridge.h / 290;
+    for (let i = 1; i < ridge.pts.length; i++) {
+      const [ax, az] = ridge.pts[i - 1], [bx, bz] = ridge.pts[i];
+      const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 150);
+      for (let k = 0; k < n; k++) {
+        const t = (k + randRange(rng, 0.15, 0.85)) / n, side = randRange(rng, -130, 130);
+        const x = ax + (bx - ax) * t - (bz - az) / len * side, z = az + (bz - az) * t + (bx - ax) / len * side;
+        const T = randRange(rng, 13, 24), L = randRange(rng, 55, 105);
+        if (riverDist(x, z) < L + 15 || clearingAt(x, z) > 0.05 || nearSite(x, z, 190) || nearPath(x, z, L + 80) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 320) continue;
+        const h = heightAt(x, z);
+        if (h < 60) continue;
+        const yaw = Math.atan2(bx - ax, bz - az) + randRange(rng, -0.2, 0.2);
+        blades.push({ x, z, T, L, H: randRange(rng, 70, 190) * tall, y: h - 30, yaw });
+      }
+    }
+  }
+
+  // ---------- the stone, batched per region with a plainer shape far off ----------
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), { all: true });
+  const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), { all: true, tint: [1.45, 1.32, 1.06] });
+  const nearG = [stackGeo(40), stackGeo(41)], farG = [stackGeo(40, 9, 9), stackGeo(41, 9, 9)];
+  const spireNear = [stackGeo(52, 34, 48), stackGeo(57, 34, 48)], spireFar = [stackGeo(52, 14, 16), stackGeo(57, 14, 16)];
+  const ROCK = 2100;
+  const rockBins = new Map();
+  for (const p of pts) {
+    const k = `${p.kind},${p.v},${Math.floor(p.x / ROCK)},${Math.floor(p.z / ROCK)}`;
+    if (!rockBins.has(k)) rockBins.set(k, []);
+    rockBins.get(k).push(p);
+  }
+  const rocks = [];
+  for (const list of rockBins.values()) {
+    const v = list[0].v;
+    const tall = list[0].kind === 'spire';
+    const m = new THREE.InstancedMesh((tall ? spireFar : farG)[v], list[0].kind === 'stack' ? rockMat : karstMat, list.length);
+    m.receiveShadow = true;
+    let cx = 0, cz = 0, lo = 1e9, hi = -1e9;
     list.forEach((p, i) => {
       dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, p.rot, 0); dummy.scale.set(p.R, p.H, p.R);
       dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+      cx += p.x / list.length; cz += p.z / list.length; lo = Math.min(lo, p.y); hi = Math.max(hi, p.y + p.H);
     });
+    let r = 0;
+    for (const p of list) r = Math.max(r, Math.hypot(p.x - cx, p.z - cz) + p.R * 1.7);
+    m.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, (lo + hi) / 2, cz), Math.hypot(r, (hi - lo) / 2 + 20));
+    group.add(m);
+    rocks.push({ m, cx, cz, r, v, near: false, hi: tall ? spireNear : nearG, lo: tall ? spireFar : farG });
+  }
+  for (const p of pts) colliders.push({ kind: 'cyl', domed: true, x: p.x, z: p.z, y0: p.y, y1: p.y + p.H * 0.98, rBase: p.R * R_BASE, rTop: p.R * R_TOP, curve: CURVE });
+
+  if (blades.length) {
+    const m = new THREE.InstancedMesh(stackGeo(43, 26, 22), karstMat, blades.length);
+    blades.forEach((b, i) => {
+      dummy.position.set(b.x, b.y, b.z); dummy.rotation.set(0, b.yaw, 0); dummy.scale.set(b.T, b.H, b.L);
+      dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix);
+      // three overlapping posts stand in for the long thin shape
+      for (const o of [-0.62, 0, 0.62]) colliders.push({
+        kind: 'cyl', x: b.x + Math.sin(b.yaw) * b.L * o, z: b.z + Math.cos(b.yaw) * b.L * o,
+        y0: b.y, y1: b.y + b.H * (o ? 0.86 : 0.98), rBase: b.T * R_BASE * 1.25, rTop: b.T * 0.9, curve: CURVE
+      });
+    });
+    m.computeBoundingSphere();
+    m.receiveShadow = true; m.castShadow = true;
     group.add(m);
   }
-  for (const p of pts) colliders.push({ kind: 'cyl', x: p.x, z: p.z, y0: p.y, y1: p.y + p.H, rBase: p.R * R_BASE, rTop: p.R * R_TOP, curve: CURVE });
 
   // ---------- vegetation buckets ----------
   const regions = new Map();
@@ -129,40 +271,72 @@ export function buildCrags(scene, flora) {
   // gardens on top of and clinging to the stacks
   for (const p of pts) {
     const top = p.y + p.H, rt = p.R * R_TOP;
-    put('tree', p.x, top - 1, p.z, p.R / 24 + 0.25);
-    for (let i = 0; i < 3; i++) {
-      const a = rng() * TAU, r = rng() * rt * 0.75;
-      put('garden', p.x + Math.cos(a) * r, top - 1, p.z + Math.sin(a) * r, rt * randRange(rng, 0.06, 0.1));
+    put('tree', p.x, top - 2, p.z, p.R / 26 + 0.35);
+    for (let i = 0; i < 4; i++) {
+      const a = rng() * TAU, q = 0.25 + rng() * 0.5, r = q * rt;
+      put('garden', p.x + Math.cos(a) * r, p.y + p.H * (1 - 0.1 * q * q) - 3, p.z + Math.sin(a) * r, rt * randRange(rng, 0.07, 0.11));
     }
-    for (let i = 0; i < 8; i++) {
-      const t = randRange(rng, 0.2, 0.92), a = rng() * TAU, r = p.R * profile(t) * 0.98;
-      put('garden', p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r, randRange(rng, 0.5, 1.2) * Math.min(1.4, p.R / 24));
+    for (let i = 0; i < 7; i++) {
+      const t = randRange(rng, 0.2, 0.93), a = rng() * TAU, r = p.R * shape(t) * 0.97;
+      put('garden', p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r, randRange(rng, 0.5, 1.2) * Math.min(1.7, p.R / 24));
     }
     for (let i = 0; i < 9; i++) {
-      const t = i < 6 ? 1 : randRange(rng, 0.45, 0.85), a = rng() * TAU, r = p.R * profile(t) * 1.06;
-      curtain(p.x + Math.cos(a) * r, p.y + p.H * t + 1, p.z + Math.sin(a) * r, randRange(rng, 0.8, 1.4), Math.PI / 2 - a, randRange(rng, 0.9, 1.8));
+      const t = i < 6 ? randRange(rng, 0.84, 0.92) : randRange(rng, 0.45, 0.82), a = rng() * TAU, r = p.R * shape(t) * 1.04;
+      curtain(p.x + Math.cos(a) * r, p.y + p.H * t + 1, p.z + Math.sin(a) * r, randRange(rng, 0.8, 1.5), Math.PI / 2 - a, randRange(rng, 0.9, 2.0));
+    }
+  }
+
+  for (const p of pts) {
+    if (p.kind !== 'spire') continue;
+    for (let i = 0; i < Math.round(p.H / 14); i++) {
+      const t = randRange(rng, 0.1, 0.9), a = rng() * TAU, r = p.R * shape(t);
+      if (i % 3 === 0) put('tree', p.x + Math.cos(a) * r * 0.95, p.y + p.H * t - 3, p.z + Math.sin(a) * r * 0.95, randRange(rng, 0.5, 0.95));
+      else if (i % 3 === 1) put('garden', p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r, randRange(rng, 0.9, 1.8));
+      else curtain(p.x + Math.cos(a) * r * 1.04, p.y + p.H * t, p.z + Math.sin(a) * r * 1.04, randRange(rng, 1.1, 2.0), Math.PI / 2 - a, randRange(rng, 1.2, 2.6));
+    }
+  }
+
+  for (const b of blades) {
+    const sx = Math.sin(b.yaw), sz = Math.cos(b.yaw);
+    for (let i = 0; i < 7; i++) {
+      const o = randRange(rng, -0.75, 0.75), t = randRange(rng, 0.35, 0.95), side = (rng() < 0.5 ? -1 : 1) * b.T * shape(t);
+      const x = b.x + sx * b.L * o * 0.8 + sz * side, z = b.z + sz * b.L * o * 0.8 - sx * side;
+      if (i < 3) put('garden', x, b.y + b.H * t, z, randRange(rng, 0.5, 1.1));
+      else curtain(x, b.y + b.H * t, z, randRange(rng, 0.7, 1.3), b.yaw + Math.PI / 2, randRange(rng, 0.9, 2.0));
     }
   }
 
   // ---------- natural arches ----------
   const arches = [];
-  const tries = [[-260, -950, 0.3], [430, -1700, 1.4], [riverX(-300), -300, 0.1], [riverX(1200), 1200, -0.2], [riverX(-3100), -3100, 0.15]];
-  while (tries.length < 70) {
+  const tries = [];
+  const reaches = RIVER_SPANS.slice().sort(() => rng() - 0.5);
+  for (const r of reaches) tries.push({ x: r.x, z: r.z, yaw: Math.atan2(-r.tx, -r.tz) + randRange(rng, -0.25, 0.25), span: r.hw * 2 + randRange(rng, 50, 110), south: true });
+  const northTries = [];
+  while (northTries.length < 60) {
     const z = randRange(rng, -limit, limit);
-    tries.push(rng() < 0.5 ? [riverX(z), z, randRange(rng, -0.4, 0.4)] : [randRange(rng, -limit, limit), z, rng() * Math.PI]);
+    const t = rng() < 0.5 ? { x: riverX(z), z, yaw: randRange(rng, -0.4, 0.4) } : { x: randRange(rng, -limit, limit), z, yaw: rng() * Math.PI };
+    if (cliffSide(t.x, t.z) > 350) northTries.push({ ...t, span: randRange(rng, 85, 190) });
   }
-  for (let n = 0; n < tries.length && arches.length < 34; n++) {
-    const [x, z, yaw] = tries[n];
-    const span = randRange(rng, 85, 190);
+  let southN = 0, northN = 0;
+  for (const t of tries.concat(northTries)) {
+    if (t.south ? southN >= 20 : northN >= 18) continue;
+    const { x, z, yaw, span } = t;
     const dx = Math.cos(yaw) * span / 2, dz = -Math.sin(yaw) * span / 2;
-    if (nearSite(x, z, 260 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 420) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
-    const ya = heightAt(x - dx, z - dz), yb = heightAt(x + dx, z + dz);
+    if (nearSite(x, z, 200 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 420) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
+    if (t.south && (nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 || cliffSide(x, z) > -200)) continue;
+    const ya = Math.max(heightAt(x - dx, z - dz), WORLD.waterY - 3), yb = Math.max(heightAt(x + dx, z + dz), WORLD.waterY - 3);
     if (Math.max(ya, yb) > 260 || Math.abs(ya - yb) > 90) continue;
-    arches.push({ x, z, dx, dz, span, ya, yb, rise: span * randRange(rng, 0.42, 0.66), thick: span * randRange(rng, 0.065, 0.1), seed: n });
+    arches.push({ x, z, dx, dz, span, ya, yb, rise: span * randRange(rng, 0.46, 0.7), thick: span * randRange(rng, 0.065, 0.1), seed: arches.length });
+    if (t.south) southN++; else northN++;
   }
+  for (const g of GREAT_ARCHES) {
+    const ya = Math.max(heightAt(g.x - g.dx, g.z - g.dz), WORLD.waterY - 3), yb = Math.max(heightAt(g.x + g.dx, g.z + g.dz), WORLD.waterY - 3);
+    arches.push({ ...g, ya, yb, rise: g.span * g.k, seed: arches.length });
+  }
+  const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide }), { all: true, tint: [1.75, 1.6, 1.3] });
   const archParts = new Map();
   for (const a of arches) {
-    const SEG = 34, RAD = 9, an = makeNoise2D(900 + a.seed);
+    const SEG = a.great ? 72 : 34, RAD = a.great ? 16 : 9, an = makeNoise2D(900 + a.seed);
     const point = (t, out) => {
       const th = Math.PI * t, c = -Math.cos(th);
       const y = a.ya + (a.yb - a.ya) * t + Math.pow(Math.sin(th), 0.72) * a.rise;
@@ -180,7 +354,9 @@ export function buildCrags(scene, flora) {
       point(t, q);
       for (let j = 0; j <= RAD; j++) {
         const g = (j % RAD) / RAD * TAU;
-        const k = radius(t) * (1 + fbm(an, i * 0.34 + Math.cos(g) * 1.3, Math.sin(g) * 1.3, 3) * 0.65);
+        // the great ones are knotted and ribbed, like old bone or root
+        const ribs = a.great ? Math.pow(Math.abs(Math.sin(t * a.span * 0.055 + Math.sin(g * 2) * 1.2)), 6) * 0.22 : 0;
+        const k = radius(t) * (1 + fbm(an, i * 0.34 + Math.cos(g) * 1.3, Math.sin(g) * 1.3, 3) * 0.65 + ribs);
         N.copy(across).multiplyScalar(Math.cos(g) * 1.15).addScaledVector(B, Math.sin(g) * 0.85);
         pos.push(q.x + N.x * k, q.y + N.y * k, q.z + N.z * k);
       }
@@ -193,7 +369,7 @@ export function buildCrags(scene, flora) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, rockMat);
+    const m = new THREE.Mesh(g, a.great ? paleMat : rockMat);
     m.material.side = THREE.DoubleSide;
     g.computeBoundingSphere();
     m.receiveShadow = true; m.castShadow = true;
@@ -208,18 +384,19 @@ export function buildCrags(scene, flora) {
       colliders.push({ kind: 'sphere', pos: point(t, new THREE.Vector3()), r: radius(t) * 0.92 });
     }
     // moss on the back of the arch, curtains beneath it
-    for (let i = 0; i < 26; i++) {
+    const moss = a.great ? Math.round(a.span / 9) : 26, hang = a.great ? Math.round(a.span / 8) : 22, long = a.great ? 1.8 : 1;
+    for (let i = 0; i < moss; i++) {
       const t = randRange(rng, 0.06, 0.94);
       point(t, q);
       const off = randRange(rng, -0.7, 0.7) * radius(t);
-      put('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, a.thick / 13 * randRange(rng, 0.6, 1.1));
+      put('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, a.thick / (a.great ? 20 : 13) * randRange(rng, 0.6, 1.1));
     }
     const yaw = Math.atan2(-a.dz, a.dx);
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < hang; i++) {
       const t = randRange(rng, 0.16, 0.84);
       point(t, q);
       const off = randRange(rng, -0.8, 0.8) * radius(t);
-      curtain(q.x + across.x * off, q.y - radius(t) * 0.6, q.z + across.z * off, randRange(rng, 0.7, 1.3), yaw + randRange(rng, -0.4, 0.4), randRange(rng, 0.7, 1.7));
+      curtain(q.x + across.x * off, q.y - radius(t) * 0.6, q.z + across.z * off, randRange(rng, 0.7, 1.3) * long, yaw + randRange(rng, -0.4, 0.4), randRange(rng, 0.7, 1.7));
     }
   }
 
@@ -259,6 +436,7 @@ export function buildCrags(scene, flora) {
     for (const kind in geos) {
       const list = R[kind];
       if (!list.length) continue;
+      shuffle(list, rng);
       const m = new THREE.InstancedMesh(geos[kind], leafMat, list.length);
       let lo = 1e9, hi = -1e9;
       list.forEach((it, i) => {
@@ -268,6 +446,7 @@ export function buildCrags(scene, flora) {
         lo = Math.min(lo, it.y); hi = Math.max(hi, it.y);
       });
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(R.cx, (lo + hi) / 2, R.cz), Math.hypot(REGION * 0.75, (hi - lo) / 2 + 60));
+      m.userData.all = list.length;
       group.add(m); R.meshes.push(m);
     }
     if (R.vines.length) {
@@ -295,12 +474,12 @@ export function buildCrags(scene, flora) {
   const mistMat = new THREE.SpriteMaterial({ map: TEX.smoke, color: 0xdff6ff, transparent: true, opacity: 0.4, depthWrite: false });
   let falls = 0;
   for (const p of pts) {
-    if (p.H < 110 || falls >= 60 || rng() > 0.7) continue;
+    if (p.kind === 'spire' || p.H < 110 || falls >= 60 || rng() > 0.7) continue;
     falls++;
     const a = rng() * TAU, segs = 14, w = randRange(rng, 7, 15);
     const pos = [], uv = [], idx = [];
     for (let j = 0; j <= segs; j++) {
-      const t = j / segs, r = p.R * profile(t) * (j === segs ? 0.9 : 1.2);
+      const t = j / segs * 0.9, r = p.R * shape(t) * (j === segs ? 0.92 : 1.2);
       const cx = p.x + Math.cos(a) * r, cz = p.z + Math.sin(a) * r, y = p.y + p.H * t;
       const sx = -Math.sin(a) * w * (0.8 - t * 0.3), sz = Math.cos(a) * w * (0.8 - t * 0.3);
       pos.push(cx - sx, y, cz - sz, cx + sx, y, cz + sz); uv.push(0, t, 1, t);
@@ -317,12 +496,21 @@ export function buildCrags(scene, flora) {
   }
 
   let see = SEE, tick = 0;
+  const pillars = pts.concat(blades.map(b => ({ x: b.x, z: b.z, R: b.L * 0.7 })), arches.flatMap(a => [{ x: a.x + a.dx, z: a.z + a.dz, R: a.thick * 2 }, { x: a.x - a.dx, z: a.z - a.dz, R: a.thick * 2 }]));
   return {
-    group, colliders, list: pts, arches,
-    setDensity(f) { see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2)); },
+    group, colliders, list: pts, arches, pillars,
+    setDensity(f) {
+      see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2));
+      const share = Math.max(0.4, Math.min(1, f + 0.15));
+      for (const R of regions.values()) for (const m of R.meshes) if (m.userData.all) m.count = Math.round(m.userData.all * share);
+    },
     update(t, pos) {
       uTime.value = t;
       if (tick++ % 8) return;
+      for (const k of rocks) {
+        const near = Math.hypot(k.cx - pos.x, k.cz - pos.z) - k.r < 900;
+        if (near !== k.near) { k.near = near; k.m.geometry = (near ? k.hi : k.lo)[k.v]; }
+      }
       for (const R of regions.values()) {
         const on = Math.hypot(R.cx - pos.x, R.cz - pos.z) < see + REGION * 0.7;
         for (const m of R.meshes) m.visible = on;

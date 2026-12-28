@@ -96,7 +96,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     return { list, near: make(A.near.geo, true), far: make(A.far.geo, false) };
   });
   const lastSort = new THREE.Vector2(1e9, 1e9);
-  let nearRange = 900;
+  let nearRange = 720;
   function sortTitans(p) {
     if (Math.hypot(p.x - lastSort.x, p.z - lastSort.y) < 90) return;
     lastSort.set(p.x, p.z);
@@ -268,7 +268,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     },
     setDensity(f, sporeF, q) {
       if (q) forest.setQuality(q);
-      nearRange = 900 * Math.max(0.6, Math.min(1.2, f + 0.25));
+      nearRange = 720 * Math.max(0.6, Math.min(1.2, f + 0.25));
       lastSort.set(1e9, 1e9);
       // Titans are landmarks with colliders — never density-culled.
       spores.pts.geometry.setDrawRange(0, Math.round(spores.cap * sporeF));

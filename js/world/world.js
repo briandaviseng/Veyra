@@ -7,9 +7,12 @@ import { buildIslands } from './floating.js';
 import { buildCrags } from './crags.js';
 import { buildDecor } from './decor.js';
 import { buildWildlife } from './wildlife.js';
-import './haze.js';
+import { paintShade, paintIsles, updateAir } from './haze.js';
+import { buildCanopy } from './canopy.js';
+import { buildRange } from './range.js';
+import { BIOMES } from '../config.js';
 import { Wake } from './wake.js';
-import { QUALITY } from '../config.js';
+import { QUALITY, SPAWN, WORLD } from '../config.js';
 
 export async function buildWorld(scene, renderer, onProgress) {
   const yieldFrame = () => new Promise(r => requestAnimationFrame(r));
@@ -28,23 +31,35 @@ export async function buildWorld(scene, renderer, onProgress) {
   const islands = await buildIslands(scene, yieldFrame);
   onProgress(0.7, 'Lifting the floating chains…'); await yieldFrame();
   const crags = buildCrags(scene, flora);
+  onProgress(0.72, 'Raising the high canopy…'); await yieldFrame();
+  flora.forest.avoid(crags.pillars);
+  const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars });
+  paintShade(canopy.discs(), (b) => BIOMES[b].forest);
+  onProgress(0.73, 'Lifting the Boundless Range…'); await yieldFrame();
+  const range = buildRange(scene);
+  paintIsles(range.list);
+  drawRange(terrain.minimapCanvas, range.list);
   const decor = buildDecor(scene);
   onProgress(0.74, 'Waking the herds…'); await yieldFrame();
-  const wildlife = buildWildlife(scene, islands.list);
+  const great = range.list.slice().sort((a, b) => b.R - a.R).slice(0, 7)
+    .map(m => ({ x: m.x, z: m.z, y: m.y + m.h * 0.45, r: m.R }));
+  const wildlife = buildWildlife(scene, islands.list.concat(great));
 
   // grow the ground around the first take-off before the sky opens
-  const spawn = new THREE.Vector3(0, 220, -1500);
+  const spawn = new THREE.Vector3(SPAWN.x, SPAWN.y, SPAWN.z);
   onProgress(0.75, 'Raising the canopy…'); await yieldFrame();
   terrain.update(spawn, 999);
   await flora.forest.prewarm(spawn, yieldFrame, (f) => onProgress(0.75 + f * 0.01, 'Raising the canopy…'));
   wildlife.prewarm(spawn);
+  canopy.update(spawn);
+  range.update(0, spawn);
 
   let elapsed = 0;
   const api = {
-    terrain, water, sky, flora, islands, decor, wildlife,
+    terrain, water, sky, flora, islands, decor, wildlife, canopy, range, crags,
     minimapCanvas: terrain.minimapCanvas,
     spiritTrees: flora.spiritTrees,
-    colliders: [...flora.colliders, ...islands.colliders, ...crags.colliders],
+    colliders: [...flora.colliders, ...islands.colliders, ...crags.colliders, ...range.colliders],
     seedsActive: false,
     update(dt, camera, playerPos) {
       elapsed += dt;
@@ -53,6 +68,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       const night = sky.atmos.night;
       Wake.update(dt, playerPos, night);
       water.update(elapsed, sky.atmos);
+      updateAir(sky.atmos, elapsed);
+      canopy.update(playerPos);
+      range.update(elapsed, playerPos);
       flora.update(dt, elapsed, night, camera, playerPos, sky.atmos);
       flora.seeds.update(dt, elapsed, playerPos, api.seedsActive);
       islands.update(elapsed, dt, night);
@@ -66,6 +84,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       crags.setDensity(Q.flora);
       decor.setDensity(Q.flora);
       wildlife.setDensity(Q.flora);
+      canopy.setQuality(q);
+      range.setQuality(q);
       sky.setCloudCount(Q.clouds);
       sky.sun.castShadow = Q.shadow > 0;
       if (Q.shadow > 0 && sky.sun.shadow.mapSize.x !== Q.shadow) {
@@ -76,4 +96,17 @@ export async function buildWorld(scene, renderer, onProgress) {
     setPointScale(v) { flora.setPointScale(v); }
   };
   return api;
+}
+
+// Pale shapes on the map where the floating mountains hang.
+function drawRange(canvas, list) {
+  const ctx = canvas.getContext('2d'), k = canvas.width / WORLD.size;
+  for (const m of list) {
+    if (m.R < 30) continue;
+    const x = (WORLD.half - m.x) * k, y = (WORLD.half - m.z) * k;
+    ctx.fillStyle = 'rgba(20,30,40,0.35)';
+    ctx.beginPath(); ctx.arc(x + 2, y + 2, m.R * k, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(214,208,186,0.92)';
+    ctx.beginPath(); ctx.arc(x, y, m.R * k * 0.85, 0, Math.PI * 2); ctx.fill();
+  }
 }

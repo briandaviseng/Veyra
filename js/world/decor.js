@@ -45,6 +45,22 @@ export function buildDecor(scene) {
     rays.push({ m, x: rng() * SPAN, z: rng() * SPAN, ok: false, on: true });
   }
 
+  // Cloud puffs hanging among the peaks, to fly past and through.
+  const puffs = [];
+  const puffMat = new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xf4f8fb, transparent: true, opacity: 0.6, depthWrite: false });
+  const PSPAN = 9000;
+  for (let c = 0; c < 26; c++) {
+    const cx = rng() * PSPAN, cz = rng() * PSPAN, cy = 430 + rng() * 330;
+    for (let i = 0; i < 5; i++) {
+      const sp = new THREE.Sprite(puffMat);
+      const s = 220 + rng() * 300;
+      sp.scale.set(s, s * (0.34 + rng() * 0.14), 1);
+      group.add(sp);
+      puffs.push({ sp, x: cx + (rng() - 0.5) * 520, y: cy + (rng() - 0.5) * 70, z: cz + (rng() - 0.5) * 340 });
+    }
+  }
+  const pwrap = (v, c) => c + ((((v - c + PSPAN / 2) % PSPAN) + PSPAN) % PSPAN) - PSPAN / 2;
+
   function settle(o, x, z) {
     o.x = x; o.z = z;
     const h = heightAt(x, z);
@@ -58,7 +74,7 @@ export function buildDecor(scene) {
       o.m.position.set(x, h + 110, z);
     }
   }
-  [...mists, ...rays].forEach(o => settle(o, wrap(o.x, 0), wrap(o.z, -1500)));
+  [...mists, ...rays].forEach(o => settle(o, wrap(o.x, 0), wrap(o.z, -1760)));
 
   let elapsed = 0;
   return {
@@ -69,6 +85,8 @@ export function buildDecor(scene) {
     },
     update(dt, night, pos) {
       elapsed += dt;
+      for (const p of puffs) p.sp.position.set(pwrap(p.x + elapsed * 3.2, pos.x), p.y, pwrap(p.z + elapsed * 1.1, pos.z));
+      puffMat.color.setRGB(1 - night * 0.82, 1 - night * 0.8, 1 - night * 0.72);
       for (const o of [...mists, ...rays]) {
         const x = wrap(o.x, pos.x), z = wrap(o.z, pos.z);
         if (Math.abs(x - o.x) > 1 || Math.abs(z - o.z) > 1) settle(o, x, z);

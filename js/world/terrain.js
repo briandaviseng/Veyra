@@ -4,6 +4,7 @@ import { makeNoise2D, fbm } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
 import { TEX } from '../utils/textures.js';
 import { rockify } from './rock.js';
+import { riverDist, clearingAt, karstAt, kinglorHeight, cliffSide, westAt } from './kinglor.js';
 
 const n1 = makeNoise2D(WORLD.seed);
 const n2 = makeNoise2D(WORLD.seed + 1);
@@ -64,13 +65,12 @@ function cliffs(x, z, h) {
   return Math.max(mesa * smoothstep(110, 170, rd), gorge * (0.8 + 0.28 * fbm(n3, x * 0.008, z * 0.008, 2))) * keep;
 }
 
-function rawHeight(x, z, w) {
-  const half = WORLD.half;
+// The land north of the great cliff: the other biomes.
+function northHeight(x, z, w) {
   let h = lerp(biomeHeight(w.b, x, z), biomeHeight(w.a, x, z), w.t);
   h += fbm(n2, x * 0.0055, z * 0.0055, 3) * 4.5;
   h += fbm(n3, x * 0.018, z * 0.018, 2) * 1.0;
-  h = lerp(h, -7, smoothstep(250, 45, Math.abs(x - riverX(z))));
-  // Braided channels thread the rainforest and wetlands.
+  // Braided channels thread the wetlands.
   const wet = (w.a === 0 || w.a === 6 ? w.t : 0) + (w.b === 0 || w.b === 6 ? 1 - w.t : 0);
   if (wet > 0.01 && h < 70) {
     const c = Math.abs(fbm(n2, x * 0.0019 + 5, z * 0.0019 - 3, 2));
@@ -85,32 +85,73 @@ function rawHeight(x, z, w) {
     if (dl < L.r) h = lerp(h, -10, smoothstep(L.r, L.r * 0.35, dl));
   }
   if (h > WORLD.waterY) h = WORLD.waterY + (h - WORLD.waterY) * 1.3;
-  h += cliffs(x, z, h);
+  return h + cliffs(x, z, h);
+}
 
-  // The border: one great escarpment round the west, north and east, far out.
+function rawHeight(x, z, w) {
+  const half = WORLD.half;
+  const d = cliffSide(x, z);
+  let h;
+  if (d < -280) h = kinglorHeight(x, z);
+  else {
+    let north = northHeight(x, z, w);
+    // the long cliff, ledged like old strata, easing down into the plains behind
+    if (d > -25) {
+      let lift = (175 + fbm(n1, x * 0.0007, 3.3, 3) * 80) * smoothstep(-25, 62, d) * (1 - smoothstep(900, 3400, d));
+      if (d < 220) { const st = 44, q = Math.floor(lift / st) * st; lift = q + smoothstep(0.18, 0.82, (lift - q) / st) * st; }
+      north += lift;
+    }
+    if (d < 70) {
+      const south = kinglorHeight(x, z) + smoothstep(-280, -30, d) * 24;
+      h = d < -25 ? south : lerp(south, Math.max(north, south), smoothstep(-25, 60, d));
+    } else h = north;
+    // the northern river cuts a gorge through it
+    if (d > -60) h = lerp(h, Math.min(h, -6), smoothstep(210, 50, Math.abs(x - riverX(z))) * smoothstep(-60, 30, d));
+  }
+
+  // The border: one great escarpment round the west, north and north-east, far out.
   const wob = fbm(n2, x * 0.00055, z * 0.00055, 3) * 700;
-  const d = Math.min(half - Math.abs(x), half - z) + wob;
-  if (d < 1500) {
-    const rise = smoothstep(1450, 1150, d) * 0.45 + smoothstep(1020, 760, d) * 0.55;
-    const crest = 300 + fbm(n3, x * 0.0011, z * 0.0011, 4) * 110 + fbm(n1, x * 0.005, z * 0.005, 3) * 26;
+  const east = x + half + smoothstep(300, -500, d) * 3200;
+  const edge = Math.min(half - x, half - z, east) + wob;
+  if (edge < 1500) {
+    const rise = smoothstep(1450, 1150, edge) * 0.45 + smoothstep(1020, 760, edge) * 0.55;
+    const crest = 330 + fbm(n3, x * 0.0011, z * 0.0011, 4) * 120 + fbm(n1, x * 0.005, z * 0.005, 3) * 26;
     h = lerp(h, Math.max(h, crest), rise);
   }
-  // The south falls away to open sea.
-  const south = z + half + wob;
-  if (south < 1700) h = lerp(h, -12, smoothstep(1700, 700, south));
   return Math.max(h, -14);
 }
 
 function groveRaw(x, z) {
-  const g = fbm(n4, x * 0.00085, z * 0.00085, 3);
   const d = fbm(n4, x * 0.0055 + 13, z * 0.0055 - 7, 2) * 0.5 + 0.5;
-  let v = smoothstep(-0.56, -0.2, g) * (0.78 + 0.22 * d);
-  const rd = Math.abs(x - riverX(z));
-  v *= smoothstep(55, 160, rd);
-  v += smoothstep(330, 110, rd) * 0.3;
-  // natural clearings, where the herds graze
-  v *= 1 - smoothstep(0.28, 0.44, fbm(n1, x * 0.0038 - 9, z * 0.0038 + 4, 2)) * 0.82;
+  let v;
+  if (cliffSide(x, z) < 0) {
+    // the southern forest is unbroken except for water, glades and mine scars
+    const r = riverDist(x, z);
+    v = 0.84 + 0.16 * d;
+    v *= smoothstep(0, 34, r) * (1 - clearingAt(x, z));
+    v *= 1 - smoothstep(0.3, 0.48, fbm(n1, x * 0.0038 - 9, z * 0.0038 + 4, 2)) * 0.55;
+  } else {
+    const g = fbm(n4, x * 0.00085, z * 0.00085, 3);
+    v = smoothstep(-0.56, -0.2, g) * (0.78 + 0.22 * d);
+    const rd = Math.abs(x - riverX(z));
+    v *= smoothstep(55, 160, rd);
+    v += smoothstep(330, 110, rd) * 0.3;
+    // natural clearings, where the herds graze
+    v *= 1 - smoothstep(0.28, 0.44, fbm(n1, x * 0.0038 - 9, z * 0.0038 + 4, 2)) * 0.82;
+  }
   return clamp(v, 0, 1);
+}
+
+// Which biomes hold this spot: the south is all rainforest.
+function weightsAt(x, z) {
+  const d = cliffSide(x, z);
+  if (d >= 220) return rawWeights(x, z);
+  if (d < -20) {
+    const west = westAt(x, z) > 0.4;
+    return { a: west ? 3 : 0, b: west ? 3 : 0, t: 1 };
+  }
+  const w = rawWeights(x, z), t = smoothstep(-20, 220, d);
+  return t > 0.5 ? { a: w.a, b: 0, t } : { a: 0, b: w.a, t: 1 - t };
 }
 
 // Build the one authoritative field. Chunked so the loading bar keeps moving.
@@ -125,9 +166,9 @@ export async function buildHeightField(onProgress, yieldFrame) {
     const row = iy * N;
     for (let ix = 0; ix < N; ix++) {
       const x = -WORLD.half + ix * STEP;
-      const w = rawWeights(x, z);
+      const w = rawWeights(x, z), bw = weightsAt(x, z);
       const k = row + ix;
-      BA[k] = w.a; BB[k] = w.b; BT[k] = w.t;
+      BA[k] = bw.a; BB[k] = bw.b; BT[k] = bw.t;
       H[k] = rawHeight(x, z, w);
       GV[k] = groveRaw(x, z) * 255;
     }
@@ -163,9 +204,9 @@ function nodeOf(x, z) {
   const iz = clamp(Math.round((z + WORLD.half) / STEP), 0, SEG);
   return iz * N + ix;
 }
-export function biomeAt(x, z) { return H ? BA[nodeOf(x, z)] : rawWeights(x, z).a; }
+export function biomeAt(x, z) { return H ? BA[nodeOf(x, z)] : weightsAt(x, z).a; }
 export function biomeWeights(x, z) {
-  if (!H) return rawWeights(x, z);
+  if (!H) return weightsAt(x, z);
   const k = nodeOf(x, z);
   return { a: BA[k], b: BB[k], t: BT[k] };
 }
@@ -179,7 +220,9 @@ const C = {
   silt: new THREE.Color(0x6a7446), beach: new THREE.Color(0xbcae7c),
   snow: new THREE.Color(0xeef2f5), scorch: new THREE.Color(0x241d20),
   riverGrass: new THREE.Color(0x1f8a58), moss: new THREE.Color(0x3a8a3c),
-  meadow: new THREE.Color(0x86b84a)
+  meadow: new THREE.Color(0x86b84a),
+  soil: new THREE.Color(0x84461f), soilDark: new THREE.Color(0x43200f), soilRim: new THREE.Color(0xa8825a),
+  karst: new THREE.Color(0xa89a78), bank: new THREE.Color(0xa8a07c)
 };
 const GA = BIOMES.map(b => new THREE.Color(b.ga));
 const GB = BIOMES.map(b => new THREE.Color(b.gb));
@@ -224,8 +267,20 @@ export function biomeColor(h, slope, x, z, out) {
   const snowLine = BIOMES[w.a].snow || 460;
   if (h > snowLine) out.lerp(C.snow, smoothstep(snowLine, snowLine + 90, h) * (0.7 + 0.3 * micro));
 
-  const d = Math.abs(x - riverX(z));
+  const south = cliffSide(x, z) < 0;
+  const d = south ? riverDist(x, z) + 90 : Math.abs(x - riverX(z));
   if (h > WORLD.waterY && h < 90) out.lerp(C.riverGrass, smoothstep(360, 90, d) * 0.25);
+  if (south) {
+    const k = karstAt(x, z);
+    if (k > 0 && h > WORLD.waterY + 2) out.lerp(C.karst, k * smoothstep(0.35, 0.75, micro) * 0.7);
+    if (h > WORLD.waterY && h < WORLD.waterY + 6) out.lerp(C.bank, smoothstep(70, 8, riverDist(x, z)) * 0.55);
+    const c = clearingAt(x, z);
+    if (c > 0 && h > WORLD.waterY) {
+      tmpB.lerpColors(C.soilDark, C.soil, smoothstep(0.2, 0.8, micro));
+      tmpB.lerp(C.soilRim, smoothstep(0.75, 0.2, c) * 0.8);
+      out.lerp(tmpB, smoothstep(0.02, 0.35, c));
+    }
+  }
   for (const b of SITES.bases) {
     const dx = x - b.x, dz = z - b.z;
     if (dx * dx + dz * dz < 12100) out.lerp(C.scorch, smoothstep(110, 40, Math.sqrt(dx * dx + dz * dz)) * 0.9);
@@ -336,7 +391,7 @@ export async function buildTerrain(scene, yieldFrame) {
     const z = -WORLD.half + (j + 0.5) / HS * WORLD.size;
     const h = heightAt(x, z), k = (j * HS + i) * 2;
     const b = BIOMES[biomeAt(x, z)];
-    const canopy = h > WORLD.waterY + 1 ? smoothstep(0.2, 0.6, groveAt(x, z) * b.forest) * 26 : 0;
+    const canopy = h > WORLD.waterY + 1 ? smoothstep(0.2, 0.6, groveAt(x, z) * b.forest) * 30 : 0;
     hdata[k] = THREE.DataUtils.toHalfFloat(h); hdata[k + 1] = THREE.DataUtils.toHalfFloat(canopy);
   }
   const heightTex = new THREE.DataTexture(hdata, HS, HS, THREE.RGFormat, THREE.HalfFloatType);

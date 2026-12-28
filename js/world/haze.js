@@ -1,36 +1,194 @@
-// Layered jungle haze: distance fog as before, plus a soft bank that pools low.
+// Air and light for the whole world, patched into three.js's fog step so every
+// lit surface gets it: shade under the canopy, drifting cloud shadows, haze
+// that pools low, and warmth in the air toward the sun.
 import * as THREE from 'three';
+import { WORLD } from '../config.js';
+import { heightAt, groveAt, biomeAt } from './terrain.js';
+import { makeNoise2D, fbm } from '../utils/noise.js';
+
+const MAP = 1536;
+const mapData = new Uint8Array(MAP * MAP * 4);
+const shadeMap = new THREE.DataTexture(mapData, MAP, MAP, THREE.RGBAFormat);
+shadeMap.minFilter = shadeMap.magFilter = THREE.LinearFilter;
+shadeMap.needsUpdate = true;
+
+// Shadows cast by the floating mountains: R cover, G height of their undersides.
+const ISLE = 512, TALL = 1400;
+const isleData = new Uint8Array(ISLE * ISLE * 4);
+const isleMap = new THREE.DataTexture(isleData, ISLE, ISLE, THREE.RGBAFormat);
+isleMap.minFilter = isleMap.magFilter = THREE.LinearFilter;
+isleMap.clone = () => isleMap;
+isleMap.needsUpdate = true;
+
+export function paintIsles(list) {
+  const cell = WORLD.size / ISLE;
+  for (const m of list) {
+    if (m.R < 28) continue;
+    const cx = (m.x + WORLD.half) / cell - 0.5, cz = (m.z + WORLD.half) / cell - 0.5, r = m.R * 0.82 / cell;
+    const reach = Math.ceil(r + 14);
+    for (let j = Math.max(0, Math.floor(cz - reach)); j <= Math.min(ISLE - 1, Math.ceil(cz + reach)); j++)
+      for (let i = Math.max(0, Math.floor(cx - reach)); i <= Math.min(ISLE - 1, Math.ceil(cx + reach)); i++) {
+        const q = Math.hypot(i - cx, j - cz), k = (j * ISLE + i) * 4;
+        if (q > r + 14) continue;
+        isleData[k + 1] = Math.max(isleData[k + 1], Math.min(255, m.y / TALL * 255));
+        const a = Math.max(0, Math.min(1, (r + 1.5 - q) / 3));
+        isleData[k] = Math.max(isleData[k], a * 255);
+      }
+  }
+  isleMap.needsUpdate = true;
+}
+
+// Tileable noise: R fine (dappling), G broad (clouds).
+function cloudTexture() {
+  const N = 256, data = new Uint8Array(N * N * 4);
+  const noise = makeNoise2D(4711);
+  const tile = (x, y, f) => {
+    const s = x / N, t = y / N;
+    const a = fbm(noise, x * f, y * f, 4), b = fbm(noise, (x - N) * f, y * f, 4);
+    const c = fbm(noise, x * f, (y - N) * f, 4), d = fbm(noise, (x - N) * f, (y - N) * f, 4);
+    return (a * (1 - s) + b * s) * (1 - t) + (c * (1 - s) + d * s) * t;
+  };
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const k = (y * N + x) * 4;
+    data[k] = Math.max(0, Math.min(255, 128 + tile(x, y, 0.11) * 230));
+    data[k + 1] = Math.max(0, Math.min(255, 128 + tile(x, y, 0.028) * 250));
+    data[k + 2] = data[k]; data[k + 3] = 255;
+  }
+  const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.magFilter = THREE.LinearFilter; tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+  return tex;
+}
+export const cloudTex = cloudTexture();
+// three clones uniform textures per material; these two are shared as they are.
+shadeMap.clone = () => shadeMap;
+cloudTex.clone = () => cloudTex;
+
+// Typed arrays are passed by reference too, so one write reaches every material.
+export const AIR = {
+  uShadeMap: { value: shadeMap },
+  uIsleMap: { value: isleMap },
+  uCloudMap: { value: cloudTex },
+  uAirSun: { value: new Float32Array([0, 1, 0, 1]) },     // sun direction, daylight strength
+  uAirWarm: { value: new Float32Array([1, 0.85, 0.6]) },  // colour of the air toward the sun
+  uAirT: { value: new Float32Array([0, 0, 0, 0]) }        // time
+};
+for (const lib of Object.values(THREE.ShaderLib)) Object.assign(lib.uniforms, AIR);
+
+export const AIR_GLSL = `
+  uniform sampler2D uShadeMap, uCloudMap, uIsleMap;
+  uniform vec4 uAirSun, uAirT;
+  uniform vec3 uAirWarm;
+  float airShade(vec3 w){
+    if (uAirSun.w <= 0.001) return 0.0;
+    vec2 uv = (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)};
+    vec4 here = texture2D(uShadeMap, uv);
+    float ground = here.a * 600.0;
+    float sy = max(uAirSun.y, 0.5);
+    vec2 slant = uAirSun.xz / sy;
+    // the high crowns, found along the ray toward the sun
+    float top = texture2D(uShadeMap, uv + slant * 40.0 / ${WORLD.size.toFixed(1)}).g * 600.0;
+    vec2 p = w.xz + slant * max(top - w.y, 0.0);
+    vec4 m = texture2D(uShadeMap, (p + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)});
+    float dapple = texture2D(uCloudMap, p / 190.0).r;
+    float high = smoothstep(0.2, 0.75, m.r + (dapple - 0.5) * 1.1) * smoothstep(-8.0, 6.0, m.g * 600.0 - w.y);
+    // the gloom beneath the lower forest
+    float low = here.b * smoothstep(26.0, 3.0, w.y - ground) * (0.45 + 0.55 * smoothstep(0.3, 0.7, texture2D(uCloudMap, w.xz / 90.0).r));
+    // clouds drifting over everything
+    vec2 cp = w.xz + slant * max(900.0 - w.y, 0.0) + vec2(uAirT.x * 7.0, uAirT.x * 2.5);
+    float cloud = smoothstep(0.53, 0.66, texture2D(uCloudMap, cp / 5200.0).g);
+    // under the floating mountains
+    float base = texture2D(uIsleMap, uv + slant * 420.0 / ${WORLD.size.toFixed(1)}).g * ${TALL.toFixed(1)};
+    vec2 ip = w.xz + slant * max(base - w.y, 0.0);
+    float isle = texture2D(uIsleMap, (ip + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).r * smoothstep(10.0, -30.0, w.y - base);
+    return max(max(max(high * 0.85, low * 0.8), cloud * 0.7), isle * 0.72) * uAirSun.w;
+  }`;
 
 THREE.ShaderChunk.fog_pars_vertex = `
 #ifdef USE_FOG
   varying float vFogDepth;
-  varying float vFogY;
+  varying vec3 vFogWorld;
 #endif`;
 THREE.ShaderChunk.fog_vertex = `
 #ifdef USE_FOG
   vFogDepth = - mvPosition.z;
-  vFogY = cameraPosition.y + dot( viewMatrix[1].xyz, mvPosition.xyz );
+  vFogWorld = cameraPosition + ( mvPosition.xyz * mat3( viewMatrix ) );
 #endif`;
 THREE.ShaderChunk.fog_pars_fragment = `
 #ifdef USE_FOG
   uniform vec3 fogColor;
   varying float vFogDepth;
-  varying float vFogY;
+  varying vec3 vFogWorld;
   #ifdef FOG_EXP2
     uniform float fogDensity;
   #else
     uniform float fogNear;
     uniform float fogFar;
   #endif
+  ${AIR_GLSL}
 #endif`;
 THREE.ShaderChunk.fog_fragment = `
 #ifdef USE_FOG
+  {
+    vec3 dark = vec3( 0.50, 0.58, 0.74 );
+    #ifndef TONE_MAPPING
+      dark = vec3( 0.22, 0.30, 0.52 );
+    #endif
+    gl_FragColor.rgb *= mix( vec3( 1.0 ), dark, airShade( vFogWorld ) );
+  }
   #ifdef FOG_EXP2
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-    float low = exp( - max( vFogY - 14.0, 0.0 ) / 65.0 );
-    fogFactor = clamp( fogFactor + low * ( 1.0 - exp( - max( vFogDepth - 70.0, 0.0 ) * 0.0008 ) ) * 0.34, 0.0, 1.0 );
+    float low = exp( - max( vFogWorld.y - 12.0, 0.0 ) / 75.0 );
+    fogFactor = clamp( fogFactor + low * ( 1.0 - exp( - max( vFogDepth - 90.0, 0.0 ) * 0.0007 ) ) * 0.28, 0.0, 1.0 );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );
+  {
+    float toSun = pow( max( dot( normalize( vFogWorld - cameraPosition ), uAirSun.xyz ), 0.0 ), 5.0 );
+    vec3 warm = uAirWarm;
+    #ifdef TONE_MAPPING
+      warm = pow( warm, vec3( 0.4545 ) );
+    #endif
+    vec3 air = mix( fogColor, warm, toSun * 0.5 * uAirSun.w );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, air, fogFactor );
+  }
 #endif`;
+
+// Paint the canopy into the shadow map: R high crowns, G their height,
+// B cover of the lower forest, A ground height.
+export function paintShade(discs, forestOf) {
+  const cell = WORLD.size / MAP;
+  for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
+    const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
+    const h = heightAt(x, z), k = (j * MAP + i) * 4;
+    mapData[k] = 0; mapData[k + 1] = 0;
+    const cover = h > WORLD.waterY + 1 ? groveAt(x, z) * forestOf(biomeAt(x, z)) : 0;
+    mapData[k + 2] = Math.max(0, Math.min(255, (cover - 0.25) * 2 * 255));
+    mapData[k + 3] = Math.max(0, Math.min(255, h / 600 * 255));
+  }
+  for (const d of discs) {
+    const cx = (d.x + WORLD.half) / cell - 0.5, cz = (d.z + WORLD.half) / cell - 0.5, r = d.r / cell;
+    const reach = Math.ceil(r + 3);
+    for (let j = Math.max(0, Math.floor(cz - reach)); j <= Math.min(MAP - 1, Math.ceil(cz + reach)); j++)
+      for (let i = Math.max(0, Math.floor(cx - reach)); i <= Math.min(MAP - 1, Math.ceil(cx + reach)); i++) {
+        const q = Math.hypot(i - cx, j - cz), k = (j * MAP + i) * 4;
+        if (q > r + 2.5) continue;
+        mapData[k + 1] = Math.max(mapData[k + 1], Math.min(255, d.h / 600 * 255));
+        const a = Math.max(0, Math.min(1, (r + 0.7 - q) / 1.6));
+        mapData[k] = Math.max(mapData[k], a * 255);
+      }
+  }
+  shadeMap.needsUpdate = true;
+}
+
+export function updateAir(atmos, t) {
+  const s = AIR.uAirSun.value, w = AIR.uAirWarm.value;
+  s[0] = atmos.lightDir.x; s[1] = atmos.lightDir.y; s[2] = atmos.lightDir.z;
+  // long low light already darkens things; shade eases off with the sun
+  const high = Math.min(1, Math.max(0, (atmos.lightDir.y - 0.05) / 0.45));
+  s[3] = (1 - atmos.night) * (0.25 + 0.75 * high);
+  w[0] = atmos.sunCol.r * 0.92; w[1] = atmos.sunCol.g * 0.82; w[2] = atmos.sunCol.b * 0.66;
+  AIR.uAirT.value[0] = t;
+}

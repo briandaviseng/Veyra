@@ -25,7 +25,7 @@ export const Wake = {
       this.trail.unshift({ x: pos.x, y: pos.y, z: pos.z, age: 0 });
       if (this.trail.length > WAKE_N) this.trail.length = WAKE_N;
     }
-    const boost = Math.min(1, 0.35 + this.speed / 55);
+    const boost = Math.min(1, 0.35 + this.speed / 34);
     for (let i = 0; i < WAKE_N; i++) {
       const t = this.trail[i];
       const v = this.uWake.value[i];

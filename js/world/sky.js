@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { WORLD } from '../config.js';
 import { State } from '../state.js';
 import { TEX } from '../utils/textures.js';
+import { cloudTex } from './haze.js';
 import { clamp, lerp, smoothstep, TAU } from '../utils/math.js';
 
 const WHITE = new THREE.Color(0xffffff);
@@ -24,7 +25,8 @@ export function buildSky(scene) {
   const uniforms = {
     uTime: { value: 0 }, uNight: { value: 0 },
     uZenith: { value: new THREE.Color() }, uHorizon: { value: new THREE.Color() },
-    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() }
+    uSunDir: { value: new THREE.Vector3(0, 1, 0) }, uSunCol: { value: new THREE.Color() },
+    uClouds: { value: cloudTex }
   };
   const dome = new THREE.Mesh(
     new THREE.SphereGeometry(12000, 32, 20),
@@ -34,6 +36,7 @@ export function buildSky(scene) {
       fragmentShader: `
         uniform float uTime, uNight;
         uniform vec3 uZenith, uHorizon, uSunDir, uSunCol;
+        uniform sampler2D uClouds;
         varying vec3 vPos;
         float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
         void main(){
@@ -52,6 +55,21 @@ export function buildSky(scene) {
           vec3 aur = mix(vec3(0.2,1.0,0.7), vec3(1.0,0.25,0.85), sin(dir.z*4.0 + uTime*0.2)*0.5+0.5);
           col += aur * a * 0.26;
           col = mix(col, uHorizon, smoothstep(0.14, -0.05, el)*0.65);
+          // broken cumulus, lit on the side that faces the sun
+          if (el > 0.0) {
+            vec2 cp = dir.xz / (el + 0.16);
+            vec2 drift = vec2(uTime*0.0011, uTime*0.0004);
+            vec2 q = cp*0.085 + drift;
+            float d = texture2D(uClouds, q).g*0.72 + texture2D(uClouds, q*3.1 - drift*2.0).r*0.28;
+            vec2 toSun = normalize(uSunDir.xz + vec2(1e-4));
+            float d2 = texture2D(uClouds, q + toSun*0.018).g*0.72 + texture2D(uClouds, (q + toSun*0.018)*3.1 - drift*2.0).r*0.28;
+            float c = smoothstep(0.5, 0.72, d);
+            float lit = clamp(0.62 + (d - d2)*5.0, 0.0, 1.0);
+            vec3 shadow = mix(uHorizon, uZenith, 0.35)*0.92;
+            vec3 bright = mix(uHorizon, vec3(1.0), 0.72) + uSunCol*(0.12 + 0.3*pow(sd, 6.0));
+            vec3 cc = mix(shadow, bright*(1.0 - uNight*0.78), lit);
+            col = mix(col, cc, c * smoothstep(0.015, 0.14, el) * 0.92);
+          }
           gl_FragColor = vec4(col, 1.0);
         }`
     })
@@ -115,12 +133,12 @@ export function buildSky(scene) {
   const amb = new THREE.AmbientLight(0x141d40, 0.1);
   scene.add(amb);
 
-  scene.fog = new THREE.FogExp2(0xa8cfc6, 0.00021);
+  scene.fog = new THREE.FogExp2(0xa8cfc6, 0.000168);
 
   const atmos = {
     night: 0, sunDir: new THREE.Vector3(0, 1, 0), lightDir: new THREE.Vector3(0, 1, 0),
     fogColor: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(),
-    sunCol: new THREE.Color(), fogDensity: 0.00021, exposure: 1.06
+    sunCol: new THREE.Color(), fogDensity: 0.000168, exposure: 1.06
   };
   const kA = { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color(), si: 1 };
   const moonDir = new THREE.Vector3();
@@ -155,7 +173,7 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.00021 - night * 0.00001;
+      atmos.fogDensity = 0.000168 - night * 0.00001;
       atmos.exposure = 1.06 - night * 0.04;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;

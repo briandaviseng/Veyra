@@ -349,7 +349,7 @@ export function buildWildlife(scene, islands) {
       speed = dt > 0 ? lastPos.distanceTo(playerPos) / dt : 0;
       lastPos.copy(playerPos);
       soundCd = Math.max(0, soundCd - dt);
-      const swoop = speed > 18 && speed < 400;
+      const swoop = speed > 11 && speed < 400;
       stream(playerPos, 1700 * (0.6 + 0.4 * density), 2);
       for (const k in pools) pools[k].begin();
       let nth = 0;

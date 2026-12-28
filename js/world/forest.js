@@ -4,13 +4,14 @@
 import * as THREE from 'three';
 import { WORLD, SITES, BIOMES } from '../config.js';
 import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
+import { clearingAt, cliffSide } from './kinglor.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
 import { mulberry32, TAU } from '../utils/math.js';
 
 const S = 22;                       // canopy grid spacing
 const SIZE = [264, 792, 2376];      // near cell, mid block, far block
 const RANGE = [330, 1500, 4300];    // detail distances at full quality
-const QUAL = { low: { r: 0.62, d: 0.62 }, medium: { r: 0.85, d: 0.85 }, high: { r: 1, d: 1 }, ultra: { r: 1.2, d: 1 } };
+const QUAL = { low: { r: 0.56, d: 0.56 }, medium: { r: 0.76, d: 0.76 }, high: { r: 0.95, d: 0.94 }, ultra: { r: 1.2, d: 1 } };
 
 const hex = (list) => list.map(h => new THREE.Color(h));
 const PAL = [
@@ -246,7 +247,7 @@ export function buildForest(scene, titans) {
   let quality = QUAL.high;
   const nodes = new Map();
 
-  function mesh(node, geo, list, shadow) {
+  function mesh(node, geo, list) {
     if (!list.length) return;
     const n = list.length / 9;
     const m = new THREE.InstancedMesh(geo, mat, n);
@@ -261,7 +262,7 @@ export function buildForest(scene, titans) {
       m.setColorAt(i, col);
     }
     m.boundingSphere = node.sphere;
-    m.castShadow = shadow;
+    m.castShadow = false;            // canopy shade comes from the shadow map in haze.js
     m.receiveShadow = false;
     m.visible = false;
     m.matrixAutoUpdate = false;
@@ -284,12 +285,15 @@ export function buildForest(scene, titans) {
       if (h < WORLD.waterY + 1.4 || h > 420) continue;
       const b = biomeAt(x, z);
       const cover = groveAt(x, z) * BIOMES[b].forest;
-      if (hsh(i, j, 3) > cover * 1.35 * quality.d) continue;
+      // under the high canopy the forest is shorter and more open
+      const under = b === 0 && cliffSide(x, z) < 0;
+      if (hsh(i, j, 3) > cover * (under ? 0.82 : 1.35) * quality.d) continue;
       if (slopeAt(x, z) > 1.15 || blocked(x, z)) continue;
       const u = hsh(i, j, 4);
       const kind = b === 7 ? (u < 0.45 ? 0 : u < 0.8 ? 3 : 2) : b === 6 ? (u < 0.4 ? 3 : u < 0.7 ? 2 : u < 0.9 ? 0 : 1) : b === 3 ? (u < 0.5 ? 1 : 0) : (u < 0.46 ? 0 : u < 0.66 ? 1 : u < 0.84 ? 2 : 3);
       let sc = 0.68 + hsh(i, j, 5) * 0.62;
-      if (hsh(i, j, 6) > 0.94) sc *= 1.6;
+      if (under) sc = 0.55 + hsh(i, j, 5) * 0.5;
+      else if (hsh(i, j, 6) > 0.94) sc *= 1.6;
       const p = PAL[b];
       const c = hsh(i, j, 7) < (b === 0 || b === 6 ? 0.075 : 0.03) ? ACCENT[(hsh(i, j, 8) * ACCENT.length) | 0] : p[(hsh(i, j, 8) * p.length) | 0];
       const v = 0.82 + hsh(i, j, 9) * 0.34, rot = hsh(i, j, 10) * TAU;
@@ -306,8 +310,8 @@ export function buildForest(scene, titans) {
     const cy = (floor.lo + floor.hi) / 2 + 25;
     node.sphere = new THREE.Sphere(new THREE.Vector3(x0 + size / 2, cy, z0 + size / 2), Math.hypot(size * 0.72, (floor.hi - floor.lo) / 2 + 60));
 
-    if (lod === 2) mesh(node, blob, far, false);
-    else for (let k = 0; k < 4; k++) mesh(node, lod === 0 ? near[k] : mid[k], trees[k], lod === 0);
+    if (lod === 2) mesh(node, blob, far);
+    else for (let k = 0; k < 4; k++) mesh(node, lod === 0 ? near[k] : mid[k], trees[k]);
     if (lod !== 0) return;
 
     // ---------- forest floor, only where the rider is close enough to see it
@@ -338,6 +342,11 @@ export function buildForest(scene, titans) {
       if (h < WORLD.waterY + 1.6) { if (u < 0.6) push(L.grass, x, Math.max(h, WORLD.waterY - 0.3), z, rot, 0.9 + r2, 1.8 + r3 * 1.6, p[0], 0.8); continue; }
       const sl = slopeAt(x, z);
       if (sl > 1.15 || blocked(x, z)) continue;
+      if (clearingAt(x, z) > 0.3) {
+        if (u < 0.04) push(L.log, x, h - 0.1, z, rot, 0.6 + r2, 0.7 + r3 * 0.6, c);
+        else if (u < 0.09) push(L.rock, x, h + 0.3, z, rot, 1 + r2 * 3, 0.7 + r3 * 2, c);
+        continue;
+      }
       const cover = groveAt(x, z) * BIOMES[b].forest;
       const dry = b === 4 || b === 5;
       if (dry) { if (u < 0.12) push(L.rock, x, h + 0.4, z, rot, 1 + r2 * 5, 0.8 + r3 * 3, c); else if (u < 0.3) push(L.grass, x, h, z, rot, 0.8 + r2, 0.8 + r3, c, v); continue; }
@@ -362,16 +371,16 @@ export function buildForest(scene, titans) {
         else if (u < 0.673) push(L.purple, x, h - 0.1, z, rot, 0.7 + r2, 0.7 + r3, p[0], v);
       }
     }
-    mesh(node, under.broad, L.broad, true);
-    mesh(node, under.fern, L.fern, false);
-    mesh(node, under.bush, L.bush, false);
-    mesh(node, under.glow, L.glow, false);
-    mesh(node, under.grass, L.grass, false);
-    mesh(node, under.vine, hang, false);
-    mesh(node, under.lily, L.lily, false);
-    mesh(node, under.lotus, L.lotus, false);
-    mesh(node, under.rock, L.rock, false);
-    for (const k of ['stalk', 'palm', 'purple', 'redgrass', 'log']) mesh(node, under[k], L[k], k === 'palm');
+    mesh(node, under.broad, L.broad);
+    mesh(node, under.fern, L.fern);
+    mesh(node, under.bush, L.bush);
+    mesh(node, under.glow, L.glow);
+    mesh(node, under.grass, L.grass);
+    mesh(node, under.vine, hang);
+    mesh(node, under.lily, L.lily);
+    mesh(node, under.lotus, L.lotus);
+    mesh(node, under.rock, L.rock);
+    for (const k of ['stalk', 'palm', 'purple', 'redgrass', 'log']) mesh(node, under[k], L[k]);
   }
 
   // ---------- which blocks should be on screen
@@ -442,6 +451,8 @@ export function buildForest(scene, titans) {
   let tick = 0;
   return {
     group,
+    // keep trunks out of the rock pillars
+    avoid(list) { for (const p of list) stamp(p.x, p.z, p.R * 1.15 + 3); },
     update(pos) {
       frame++;
       px = pos.x; pz = pos.z;
