@@ -3,6 +3,7 @@ import { WORLD, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX, RING_COUNT, SPAW
 import { RING_PATH } from '../world/kinglor.js';
 import { State, Bus, addXP, setMode, saveGame, markSave, surgeDur } from '../state.js';
 import { heightAt } from '../world/terrain.js';
+import { tableFloor, collideTables } from '../world/plateau.js';
 import { collideMass } from '../world/range.js';
 import { Sound } from '../audio.js';
 import { clamp, damp, angleDamp, wrapAngle, fmtTime, smoothstep, TAU } from '../utils/math.js';
@@ -128,6 +129,7 @@ export class Gameplay {
   resolveColliders(pos, isCamera) {
     const bx = pos.x, by = pos.y, bz = pos.z;
     this.world.canopy.collide(pos, isCamera ? 2 : PAD);
+    collideTables(pos, isCamera ? 4 : PAD + 6, isCamera ? 1e9 : 4.5);
     for (const c of this.world.colliders) {
       if (c.kind === 'mass') {
         collideMass(c, pos, isCamera ? 2 : PAD, isCamera ? 1e9 : 4.5);
@@ -496,7 +498,7 @@ export class Gameplay {
 
     const h = heightAt(p.pos.x, p.pos.z);
     // solid footing: the ground, or the back of a floating mountain
-    const floor = Math.max(h, WORLD.waterY - 2, this.world.range.floorAt(p.pos)) + 2.4;
+    const floor = Math.max(h, WORLD.waterY - 2, this.world.range.floorAt(p.pos), tableFloor(p.pos.x, p.pos.y, p.pos.z)) + 2.4;
 
     const sens = S.sens;
     const { mx, my } = C.consumeMouse();
@@ -665,7 +667,7 @@ export class Gameplay {
       surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false,
       dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0), backlight: this.backlight(),
       // height of the saddle point over whatever is underfoot, so a landing can crouch onto it
-      clearance: p.pos.y - Math.max(heightAt(p.pos.x, p.pos.z), this.world.range.floorAt(p.pos), WORLD.waterY)
+      clearance: p.pos.y - Math.max(heightAt(p.pos.x, p.pos.z), this.world.range.floorAt(p.pos), tableFloor(p.pos.x, p.pos.y, p.pos.z), WORLD.waterY)
     });
     let aimYaw = 0, aimPitch = 0;
     if (this.target) {
