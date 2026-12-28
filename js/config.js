@@ -86,7 +86,7 @@ export const SITES = {
 
 // Titans and spirit seeds are placed once; everything else streams in around the rider.
 export const FLORA = {
-  giants: 720,
+  giants: 520,
   seeds: 200
 };
 
@@ -131,7 +131,7 @@ export const SPOTIFY_DEFAULT = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ';
 
 export const FIELD_NOTES = [
   { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Sunset-winged sky hunter of Lumara. Hook-beaked, twin-crested, with an eyespot on each sail. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 260 km/h', 'BOND ∞'] },
-  { kind: 'FIELD NOTE · THE LAND', name: 'Kinglor Forest', body: 'The southern forest: a second canopy rides 50 metres up, with room to fly beneath it. Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The floating peaks of the Boundless Range hang over Shadow Wood, far above the treetops.', stats: ['150 m TITANS', '8 BIOMES', 'RISING SPIRES'] },
+  { kind: 'FIELD NOTE · THE LAND', name: 'Kinglor Forest', body: 'The southern forest: a second canopy rides 50 metres up, with room to fly beneath it. Hometrees rise 100 to 170 metres, and the great ones 440 to 620, buttressed at the root and limbed wide enough to fly between. Sheer tablelands shed broad falls into the river gorges. The floating peaks of the Boundless Range hang over Shadow Wood, far above the treetops.', stats: ['600 m HOMETREE', '8 BIOMES', 'RISING SPIRES'] },
   { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light — anywhere in the column, canopy included — and wounds close.', stats: ['HEAL COLUMN 70 m', 'TENDRILS 72', 'AGE ???'] },
   { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Sailbacks graze the clearings, stilt-waders work the shallows, mantles ride the warm air. Swoop low and fast and herds run and flocks scatter. None is prey — they are the world noticing you.', stats: ['HERDS', 'FLOCKS', 'SKITTISH'] },
   { kind: 'FIELD NOTE · THE SKY', name: 'Vayu the Wanderer', body: 'The banded gas giant that Lumara orbits. It hangs in the sky day and night, storm-eye open. The floating spires drift in its pull like slow breath.', stats: ['ALWAYS WATCHING', 'STORM EYE', 'TIDE OF STONE'] }
