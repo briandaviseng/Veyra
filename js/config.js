@@ -130,7 +130,7 @@ export const XP = { wasp: 45, rig: 70, drill: 160, seed: 12, event: 180, trial: 
 export const SPOTIFY_DEFAULT = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ';
 
 export const FIELD_NOTES = [
-  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 260 km/h', 'BOND ∞'] },
+  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Sunset-winged sky hunter of Lumara. Hook-beaked, twin-crested, with an eyespot on each sail. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 260 km/h', 'BOND ∞'] },
   { kind: 'FIELD NOTE · THE LAND', name: 'Kinglor Forest', body: 'The southern forest: a second canopy rides 50 metres up, with room to fly beneath it. Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The floating peaks of the Boundless Range hang over Shadow Wood, far above the treetops.', stats: ['150 m TITANS', '8 BIOMES', 'RISING SPIRES'] },
   { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light — anywhere in the column, canopy included — and wounds close.', stats: ['HEAL COLUMN 70 m', 'TENDRILS 72', 'AGE ???'] },
   { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Sailbacks graze the clearings, stilt-waders work the shallows, mantles ride the warm air. Swoop low and fast and herds run and flocks scatter. None is prey — they are the world noticing you.', stats: ['HERDS', 'FLOCKS', 'SKITTISH'] },
