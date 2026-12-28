@@ -663,7 +663,9 @@ export class Gameplay {
     this.dragon.update(dt, {
       speed: p.speed, boost: this.flapAnim > 0, bank: p.bank, pitch: p.pitch,
       surge: State.surge > 0, night: this.world.sky.atmos.night, dead: false,
-      dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0), backlight: this.backlight()
+      dive, perch: p.landed ? 1 : (this.braking ? 0.35 : 0), backlight: this.backlight(),
+      // height of the saddle point over whatever is underfoot, so a landing can crouch onto it
+      clearance: p.pos.y - Math.max(heightAt(p.pos.x, p.pos.z), this.world.range.floorAt(p.pos), WORLD.waterY)
     });
     let aimYaw = 0, aimPitch = 0;
     if (this.target) {
@@ -807,7 +809,7 @@ export class Gameplay {
     this.camPos.y = damp(this.camPos.y, V1.y, 7, dt);
     this.camPos.z = damp(this.camPos.z, V1.z, 7, dt);
     this.camera.position.copy(this.camPos);
-    V2.copy(p.pos).addScaledVector(FC, 16).addScaledVector(UP, 1.4);
+    V2.copy(p.pos).addScaledVector(FC, 16).addScaledVector(UP, p.landed ? -1.6 : 1.4);
     this.camLook.x = damp(this.camLook.x, V2.x, 9, dt);
     this.camLook.y = damp(this.camLook.y, V2.y, 9, dt);
     this.camLook.z = damp(this.camLook.z, V2.z, 9, dt);
