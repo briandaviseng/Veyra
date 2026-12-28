@@ -1,7 +1,7 @@
 // Central tuning + world layout for VEYRA — a 16.8 km world across eight biomes.
 export const WORLD = {
   size: 16800, half: 8400, waterY: 5.5,
-  bounds: 7900, ceiling: 900,
+  bounds: 7900, ceiling: 1650,
   dayLength: 1200,
   seed: 1337,
   fieldSeg: 768,
@@ -12,10 +12,17 @@ const K = 2;
 
 export const RING_COUNT = 30;
 
-export const riverX = (z) => K * (480 * Math.sin(z / K * 0.00075) + 260 * Math.sin(z / K * 0.0003 + 2.1));
+// The northern river. Where it reaches the great cliff it feeds the Kinglor channels.
+export const riverX = (z) => {
+  const t = Math.min(1, Math.max(0, (z - 300) / 1600)), k = t * t * (3 - 2 * t);
+  return -467 * (1 - k) + K * (480 * Math.sin(z / K * 0.00075) + 260 * Math.sin(z / K * 0.0003 + 2.1)) * k;
+};
+
+// First take-off: over a river junction in Kinglor, looking north to the cliff.
+export const SPAWN = { x: -930, y: 46, z: -1760, yaw: 0 };
 
 export const BIOMES = [
-  { name: 'Kinglor Rainforest', ga: 0x235c2e, gb: 0x2f7a38, rock: 0x4a4e58, tint: 0xffffff, fern: 0x57a83f, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
+  { name: 'Kinglor Rainforest', ga: 0x235c2e, gb: 0x2f7a38, rock: 0x7d766a, tint: 0xffffff, fern: 0x57a83f, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
   { name: 'Golden Upper Plains', ga: 0xc2a13c, gb: 0xd9bc55, rock: 0x8a6f4a, tint: 0xe8d27a, fern: 0xd9bc55, base: 12, amp: 14, ridge: 0,   forest: 0.10, shroom: false },
   { name: 'Lime Steppe',         ga: 0x8fb84a, gb: 0xa9c95e, rock: 0x6f7a52, tint: 0xd6e89a, fern: 0xa9c95e, base: 15, amp: 20, ridge: 0,   forest: 0.22, shroom: false },
   { name: 'Clouded Forest',      ga: 0x8f7ab8, gb: 0xb49ad9, rock: 0x6a5f8a, tint: 0xc9b2f2, fern: 0xb9a0e8, base: 55, amp: 50, ridge: 60,  forest: 0.85, shroom: true },
@@ -39,12 +46,6 @@ export const BIOME_SEEDS = SEEDS.map(([x, z, b]) => [x * K, z * K, b]);
 
 const CHAINS = [
   [
-    { x: -2600, z: -2400, y: 400, r: 190 },
-    { x: -2050, z: -2050, y: 462, r: 150 },
-    { x: -1500, z: -1750, y: 384, r: 120 },
-    { x: -950,  z: -1500, y: 440, r: 170 }
-  ],
-  [
     { x: -1200, z: 2600, y: 420, r: 200 },
     { x: -500,  z: 2950, y: 500, r: 140 },
     { x: 250,   z: 3150, y: 392, r: 120 },
@@ -63,22 +64,22 @@ export const ISLANDS = ISLAND_CHAINS.flat();
 
 export const SITES = {
   trees: [
-    { x: 1800, z: -4000, name: 'Aylora of the Vale' },
+    { x: 876, z: -4230, name: 'Aylora of the Vale' },
     { x: 2400, z: 3000, name: 'Aylora of the Golden Field' },
     { x: -1200, z: -400, name: 'Aylora of the Steppe' },
     { x: -1600, z: 6000, name: 'Aylora of the Mist' },
-    { x: -800, z: -5200, name: 'Aylora of the Reef' },
-    { x: 3000, z: -1800, name: 'Aylora of the Bloom' }
+    { x: -880, z: -5670, name: 'Aylora of the Reef' },
+    { x: 2630, z: -3330, name: 'Aylora of the Bloom' }
   ],
   bases: [
     { x: 6000, z: 600, name: 'Harvester KX-3' },
-    { x: 6600, z: -1600, name: 'Drill Platform AM-7' },
+    { x: -1314, z: -900, name: 'Drill Platform AM-7' },
     { x: -600, z: 3400, name: 'Harvester KX-9' },
     { x: 4400, z: 1800, name: 'Extraction Yard R-2' },
     { x: 1600, z: 600, name: 'Drill Platform VE-1' },
     { x: 1400, z: 6600, name: 'Harvester KX-12' },
-    { x: 3600, z: -5600, name: 'Dredge Platform SL-4' },
-    { x: -3600, z: -3800, name: 'Logger Camp TN-8' }
+    { x: -5139, z: -5634, name: 'Dredge Platform SL-4' },
+    { x: 3095, z: -5040, name: 'Logger Camp TN-8' }
   ],
   islands: ISLANDS
 };
@@ -97,15 +98,17 @@ export const QUALITY = {
 };
 
 // Pitch is throttle. Dives build and KEEP speed; brake is its own control.
+// Paced to the map: a level glide (about 46 km/h) takes some 22 minutes to cross it.
 export const FLIGHT = {
-  base: 26, min: 2.5, max: 108,
-  flapImpulse: 16, flapCost: 7, flapDiveBonus: 0.95,
-  turn: 1.6, pitchRate: 1.2, pitchMax: 1.05, bankMax: 1.0,
+  base: 13, min: 2.2, max: 72,
+  flapImpulse: 9, flapCost: 7, flapDiveBonus: 0.95,
+  turn: 1.55, pitchRate: 1.2, pitchMax: 1.05, bankMax: 1.0,
   stamRegen: 12,
-  diveGrav: 52, drag: 0.22,
-  brakeSpeed: 3.2, brakeDrag: 1.7,
+  diveGrav: 34, drag: 0.17,
+  brakeSpeed: 2.6, brakeDrag: 1.7,
   rollTime: 0.7, rollCd: 1.5,
-  perchSpeed: 10, perchAlt: 5.5,
+  perchSpeed: 8, perchAlt: 5.5,
+  climbSpeed: 17,
   lookRate: 2.6, lookPitchRate: 2.0, lookYawMax: 2.9, lookPitchMax: 1.2, lookRecenter: 0.9
 };
 
@@ -127,8 +130,8 @@ export const XP = { wasp: 45, rig: 70, drill: 160, seed: 12, event: 180, trial: 
 export const SPOTIFY_DEFAULT = 'spotify:playlist:37i9dQZF1DWZeKCadgRdKQ';
 
 export const FIELD_NOTES = [
-  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 390 km/h', 'BOND ∞'] },
-  { kind: 'FIELD NOTE · THE LAND', name: 'Titan Grove', body: 'Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The rivers and gorges beneath them are the old flight lanes.', stats: ['150 m TITANS', '8 BIOMES', '13 SPIRES'] },
+  { kind: 'FIELD NOTE · CREATURE', name: 'Veyra', body: 'Four-winged sky hunter of Lumara. Crimson-crowned, green-membraned. It chooses its rider once — the bond outlives every fall.', stats: ['SPAN 15 m', 'DIVE 260 km/h', 'BOND ∞'] },
+  { kind: 'FIELD NOTE · THE LAND', name: 'Kinglor Forest', body: 'The southern forest: a second canopy rides 50 metres up, with room to fly beneath it. Hometrees rise 80 to 150 metres, buttressed at the root and limbed wide enough to fly between. The floating peaks of the Boundless Range hang over Shadow Wood, far above the treetops.', stats: ['150 m TITANS', '8 BIOMES', 'RISING SPIRES'] },
   { kind: 'FIELD NOTE · SACRED FLORA', name: 'Aylora', body: 'Six spirit trees, one per great biome. Circle their light — anywhere in the column, canopy included — and wounds close.', stats: ['HEAL COLUMN 70 m', 'TENDRILS 72', 'AGE ???'] },
   { kind: 'FIELD NOTE · WILDLIFE', name: 'Herds & Flocks', body: 'Sailbacks graze the clearings, stilt-waders work the shallows, mantles ride the warm air. Swoop low and fast and herds run and flocks scatter. None is prey — they are the world noticing you.', stats: ['HERDS', 'FLOCKS', 'SKITTISH'] },
   { kind: 'FIELD NOTE · THE SKY', name: 'Vayu the Wanderer', body: 'The banded gas giant that Lumara orbits. It hangs in the sky day and night, storm-eye open. The floating spires drift in its pull like slow breath.', stats: ['ALWAYS WATCHING', 'STORM EYE', 'TIDE OF STONE'] }

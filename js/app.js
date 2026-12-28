@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { QUALITY, DIFF } from './config.js';
+import { QUALITY, DIFF, SPAWN } from './config.js';
 import { State, Bus, setMode, loadAll, saveSettings, saveGame, flushSave } from './state.js';
 import { buildTextures } from './utils/textures.js';
 import { buildWorld } from './world/world.js';
@@ -50,7 +50,7 @@ function setupRenderer() {
   renderer.setClearColor(0x060a18);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 1, 14500);
-  camera.position.set(0, 226, -1524);
+  camera.position.set(SPAWN.x, SPAWN.y + 6, SPAWN.z - 24);
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.5, 0.9);
