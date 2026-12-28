@@ -397,7 +397,7 @@ export class Dragon {
   headPos(out) { return this.head.getWorldPosition(out); }
 
   update(dt, f) {
-    const speedNorm = clamp((f.speed - 4) / 104, 0, 1);
+    const speedNorm = clamp((f.speed - 3) / 62, 0, 1);
     const perch = f.perch || 0;
     const dive = f.dive || 0;
     const freq = f.dead ? 0 : lerp(2.5, 0.62, speedNorm) * (f.boost ? 1.85 : 1) * (perch ? 0.22 : 1);

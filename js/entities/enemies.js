@@ -249,7 +249,7 @@ export class EnemyManager {
         }
         target.y = Math.max(target.y, heightAt(target.x, target.z) + 18);
         V2.copy(target).sub(e.pos).multiplyScalar(1.1);
-        V2.clampLength(0, 44);
+        V2.clampLength(0, 28);
         e.vel.x = damp(e.vel.x, V2.x, 2, dt); e.vel.y = damp(e.vel.y, V2.y, 2, dt); e.vel.z = damp(e.vel.z, V2.z, 2, dt);
         if (e.stagger > 0) { e.vel.multiplyScalar(0.3); e.pos.y += Math.sin(this.time * 20) * 0.1; }
         e.pos.addScaledVector(e.vel, dt);
