@@ -5,9 +5,9 @@ import { clamp, damp } from '../utils/math.js';
 export class Rider {
   constructor(dragon) {
     this.group = new THREE.Group();
-    this.group.position.set(0, 1.1, 3.3);
+    this.group.position.set(0, 1.02, 3.3);
     this.group.scale.setScalar(1.45);
-    dragon.group.add(this.group);
+    (dragon.body || dragon.group).add(this.group);
     this.drawT = 0; this.twang = 0;
 
     const skin = new THREE.MeshStandardMaterial({
@@ -19,7 +19,7 @@ export class Rider {
     const hairM = new THREE.MeshStandardMaterial({ color: 0x101830, roughness: 0.9 });
 
     this.chest = new THREE.Group();
-    this.chest.position.y = 0.55;
+    this.chest.position.y = 0.22;
     this.group.add(this.chest);
     const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.28, 0.55, 4, 8), skin);
     torso.position.y = 0.35; torso.castShadow = true;
@@ -75,10 +75,10 @@ export class Rider {
     // Seated legs.
     for (const sx of [-1, 1]) {
       const thigh = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.35, 3, 6), cloth);
-      thigh.position.set(sx * 0.22, 0.1, 0.25); thigh.rotation.x = 1.35;
+      thigh.position.set(sx * 0.29, 0.1, 0.25); thigh.rotation.x = 1.35;
       this.group.add(thigh);
       const shin = new THREE.Mesh(new THREE.CapsuleGeometry(0.08, 0.35, 3, 6), skin);
-      shin.position.set(sx * 0.3, -0.25, 0.45); shin.rotation.x = 0.25;
+      shin.position.set(sx * 0.46, -0.25, 0.45); shin.rotation.x = 0.25;
       this.group.add(shin);
     }
     // Quiver.
