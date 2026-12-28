@@ -22,3 +22,9 @@ export const fmtTime = (t) => {
   const m = Math.floor(t / 60), s = t - m * 60;
   return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
 };
+
+// put a list in random order, so drawing only the first part of it thins it evenly
+export function shuffle(a, rng) {
+  for (let i = a.length - 1; i > 0; i--) { const j = rng() * (i + 1) | 0, t = a[i]; a[i] = a[j]; a[j] = t; }
+  return a;
+}
