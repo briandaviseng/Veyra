@@ -8,6 +8,7 @@ import { mulberry32, randRange, TAU } from '../utils/math.js';
 import { Bus } from '../state.js';
 import { Geo, FOL, CELL, crown, strand, foliageMaterial, foliageAtlas } from './foliage.js';
 import { buildForest } from './forest.js';
+import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 
 const dummy = new THREE.Object3D();
 
@@ -61,7 +62,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   const titanPts = [];
   const half = WORLD.half;
   // a few hometrees standing in view of the first take-off
-  for (const [cx, cz, sc] of [[-330, -1010, 1.15], [470, -760, 1.35], [-520, -350, 1.0], [260, 90, 1.25]]) {
+  for (const [cx, cz, sc] of [[-330, -1010, 1.25], [470, -760, 1.5], [-520, -350, 1.15], [260, 90, 1.4]]) {
     for (let i = 0; i < 60; i++) {
       const x = cx + Math.cos(i * 2.4) * i * 3, z = cz + Math.sin(i * 2.4) * i * 3, h = heightAt(x, z);
       if (h < WORLD.waterY + 3 || h > 220 || slopeAt(x, z) > 0.55) continue;
@@ -76,9 +77,10 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     const b = biomeAt(x, z);
     if (!(b === 0 || b === 3 || b === 6 || b === 7)) continue;
     if (groveAt(x, z) < 0.4) continue;
-    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 135 * 135)) continue;
+    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 * 180)) continue;
+    if (nearWall(x, z, 70) || inFall(x, z, 60) || GREAT_TREES.some(t => Math.hypot(x - t.x, z - t.z) < 440)) continue;
     if (SITES.trees.some(s => Math.hypot(x - s.x, z - s.z) < 130) || SITES.bases.some(s => Math.hypot(x - s.x, z - s.z) < 170)) continue;
-    titanPts.push({ x, z, h, b, v: titanPts.length % 3, sc: randRange(rng, 0.8, 1.55), rot: rng() * TAU });
+    titanPts.push({ x, z, h, b, v: titanPts.length % 3, sc: randRange(rng, 1.05, 1.7), rot: rng() * TAU });
   }
   const mat = foliageMaterial();
   const TINT = [0x46d080, 0x2cbc94, 0x66dc64, 0xb496f6, 0xf47cc4, 0x34ccb4].map(c => new THREE.Color(c));

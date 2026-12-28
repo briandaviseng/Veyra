@@ -49,8 +49,14 @@ const RIVERS = [
   [46, 940,715, 928,725, 920,740, 925,755, 918,770, 905,775, 895,790, 885,800, 870,806]
 ];
 
+// Still water: broad lakes strung between the channels.
+const LAKES = [
+  [150, 742,646, 756,652], [170, 676,742, 692,748], [160, 884,716, 900,712], [140, 548,716, 560,722],
+  [130, 640,704, 652,700], [150, 790,706, 802,702]
+];
+
 // Open-cast mine scars: [map x, map y, radius in map pixels]
-const CLEARINGS = [
+export const CLEARINGS = [
   [462,620,28], [452,600,22], [488,745,30], [520,730,22], [508,772,30], [578,575,20], [612,578,22],
   [722,530,26], [790,515,42], [745,578,17], [822,600,18], [765,630,16], [915,582,18], [1008,628,32],
   [1032,712,24], [1052,778,32], [1038,825,20], [828,745,18], [800,635,14]
@@ -89,8 +95,9 @@ export function cliffSide(x, z) {
 const CELL = 500, REACH = 800;
 const grid = new Map();
 const key = (i, j) => i * 8192 + j;
-for (const row of RIVERS) {
-  const hw = row[0];
+const broad = (hw) => hw * 1.25 + 12;
+for (const row of [...RIVERS, ...LAKES]) {
+  const hw = broad(row[0]);
   for (let k = 1; k + 3 < row.length; k += 2) {
     const [ax, az] = mapPoint(row[k], row[k + 1]), [bx, bz] = mapPoint(row[k + 2], row[k + 3]);
     const seg = { ax, az, dx: bx - ax, dz: bz - az, hw, l2: Math.max(1, (bx - ax) ** 2 + (bz - az) ** 2) };
@@ -109,7 +116,7 @@ export const RIVER_SPANS = RIVERS.filter(r => r[0] < 65).flatMap(row => {
   for (let k = 3; k + 3 < row.length; k += 4) {
     const [ax, az] = mapPoint(row[k], row[k + 1]), [bx, bz] = mapPoint(row[k + 2], row[k + 3]);
     const l = Math.hypot(bx - ax, bz - az) || 1;
-    out.push({ x: (ax + bx) / 2, z: (az + bz) / 2, tx: (bx - ax) / l, tz: (bz - az) / l, hw: row[0] });
+    out.push({ x: (ax + bx) / 2, z: (az + bz) / 2, tx: (bx - ax) / l, tz: (bz - az) / l, hw: row[0] * 1.25 + 12 });
   }
   return out;
 });

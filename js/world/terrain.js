@@ -5,6 +5,7 @@ import { clamp, lerp, smoothstep } from '../utils/math.js';
 import { TEX } from '../utils/textures.js';
 import { rockify } from './rock.js';
 import { riverDist, clearingAt, karstAt, kinglorHeight, cliffSide, westAt } from './kinglor.js';
+import { applyPlateaus, cascadePools, nearWall } from './plateau.js';
 
 const n1 = makeNoise2D(WORLD.seed);
 const n2 = makeNoise2D(WORLD.seed + 1);
@@ -92,7 +93,7 @@ function rawHeight(x, z, w) {
   const half = WORLD.half;
   const d = cliffSide(x, z);
   let h;
-  if (d < -280) h = kinglorHeight(x, z);
+  if (d < -280) h = applyPlateaus(kinglorHeight(x, z), x, z);
   else {
     let north = northHeight(x, z, w);
     // the long cliff, ledged like old strata, easing down into the plains behind
@@ -108,6 +109,7 @@ function rawHeight(x, z, w) {
     // the northern river cuts a gorge through it
     if (d > -60) h = lerp(h, Math.min(h, -6), smoothstep(210, 50, Math.abs(x - riverX(z))) * smoothstep(-60, 30, d));
   }
+  h = cascadePools(h, x, z);
 
   // The border: one great escarpment round the west, north and north-east, far out.
   const wob = fbm(n2, x * 0.00055, z * 0.00055, 3) * 700;
@@ -129,6 +131,7 @@ function groveRaw(x, z) {
     const r = riverDist(x, z);
     v = 0.84 + 0.16 * d;
     v *= smoothstep(0, 34, r) * (1 - clearingAt(x, z));
+    if (nearWall(x, z)) v = 0;
     v *= 1 - smoothstep(0.3, 0.48, fbm(n1, x * 0.0038 - 9, z * 0.0038 + 4, 2)) * 0.55;
   } else {
     const g = fbm(n4, x * 0.00085, z * 0.00085, 3);
@@ -259,10 +262,10 @@ export function biomeColor(h, slope, x, z, out) {
   else if (h < WORLD.waterY + 1.2) out.lerp(C.silt, smoothstep(WORLD.waterY + 1.2, WORLD.waterY, h) * 0.85);
   else if (h < WORLD.waterY + 3.4) out.lerp(C.beach, smoothstep(WORLD.waterY + 3.4, WORLD.waterY + 1.2, h) * 0.7);
 
-  if (slope > 0.8) {
+  if (slope > 0.8 || nearWall(x, z, -14)) {
     tmpA.lerpColors(RK[w.a], RK[w.b], 1 - w.t);
     tmpA.multiplyScalar(0.85 + 0.15 * Math.sin(h * 0.42 + micro * 2));
-    out.lerp(tmpA, smoothstep(0.8, 1.3, slope));
+    out.lerp(tmpA, Math.max(smoothstep(0.8, 1.3, slope), nearWall(x, z, -14) ? 0.6 : 0));
   }
   const snowLine = BIOMES[w.a].snow || 460;
   if (h > snowLine) out.lerp(C.snow, smoothstep(snowLine, snowLine + 90, h) * (0.7 + 0.3 * micro));

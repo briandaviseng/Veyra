@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { WORLD, SITES, SPAWN } from '../config.js';
 import { heightAt, slopeAt, groveAt } from './terrain.js';
 import { riverDist, clearingAt, cliffSide, RING_PATH } from './kinglor.js';
+import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
 import { mulberry32, clamp, TAU } from '../utils/math.js';
 
@@ -49,10 +50,10 @@ function giant(kind, near) {
     for (let i = 0; i < 6; i++) {
       const a = i / 6 * TAU + rng() * 0.45, c = Math.cos(a), s = Math.sin(a), len = 24 + rng() * 9, y = 63 + rng() * 7;
       limb([0, 44 + rng() * 10, 0], [c * len * 0.45, y - 3, s * len * 0.45], [c * len, y, s * len], 1.9);
-      crown(G, rng, { c: [c * len, y + 2, s * len], rx: 17 + rng() * 4, ry: 5.2, n: N(46), size: 4.3 * big, under: 0.22, sway: 0.45, glowEvery: near ? 21 : 0 });
+      crown(G, rng, { c: [c * len, y + 2, s * len], rx: 13 + rng() * 4, ry: 3.2, n: N(34), size: 3.9 * big, under: 0.15, sway: 0.45, glowEvery: near ? 21 : 0 });
       hang(c * len, y - 1, s * len, 14, 4, 8, 24);
     }
-    crown(G, rng, { c: [0, 74, 0], rx: 24, ry: 7.5, n: N(70), size: 4.8 * big, under: 0.3, sway: 0.5 });
+    crown(G, rng, { c: [0, 74, 0], rx: 17, ry: 4.6, n: N(44), size: 4.2 * big, under: 0.2, sway: 0.5 });
   } else if (kind === 1) {     // tiered tower
     trunk([[0, -4, 0], [-0.7, 16, 0], [0.5, 46, 0], [0, 80, 0]], [5.6, 3.6, 2.6, 0.9], PALE);
     roots(5, 11, 1.9);
@@ -70,7 +71,7 @@ function giant(kind, near) {
     roots(7, 16, 2.4);
     [[-24, 58, 9], [30, 62, -10], [10, 72, 24], [-6, 70, -26], [8, 77, 2]].forEach(([x, y, z], i) => {
       limb([3, 40 + i * 2.5, 0], [(x + 4) * 0.5, y - 2, z * 0.5], [x, y, z], 2.1 - i * 0.2);
-      crown(G, rng, { c: [x, y + 3, z], rx: i === 4 ? 20 : 18, ry: 8.5, n: N(58), size: 4.5 * big, under: 0.2, sway: 0.5, glowEvery: near ? 23 : 0 });
+      crown(G, rng, { c: [x, y + 3, z], rx: i === 4 ? 16 : 14, ry: 4.4, n: N(38), size: 4.0 * big, under: 0.15, sway: 0.5, glowEvery: near ? 23 : 0 });
       hang(x, y - 2, z, 14, 6, 12, 30);
     });
   }
@@ -80,7 +81,7 @@ function giant(kind, near) {
 function farGiant() {
   const G = new Geo(), rng = mulberry32(91);
   G.tube([[0, -2, 0], [0, 60, 0]], [5, 3], 3, BARK);
-  for (const [cx, cy, cz, rx, ry] of [[0, 70, 0, 30, 10], [-20, 61, 8, 19, 7], [17, 63, -15, 19, 7]]) {
+  for (const [cx, cy, cz, rx, ry] of [[0, 72, 0, 21, 6], [-28, 61, 10, 15, 4], [24, 64, -21, 15, 4]]) {
     const ico = new THREE.IcosahedronGeometry(1, 0);
     const p = ico.attributes.position, nor = ico.attributes.normal, jit = new Map();
     for (let i = 0; i < p.count; i++) {
@@ -143,6 +144,7 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
     }
   };
   for (const t of titans) stamp(t.x, t.z, 55 * t.sc);
+  for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 6);
   for (const t of SITES.trees) stamp(t.x, t.z, 150);
   for (const t of SITES.bases) stamp(t.x, t.z, 220);
   for (const p of pillars) stamp(p.x, p.z, p.R * 1.2 + 24);
@@ -165,7 +167,8 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
     if (hsh(i, j, 3) > 0.86) continue;
     const h = heightAt(x, z);
     if (h < WORLD.waterY + 1.5 || h > 170) continue;
-    if (riverDist(x, z) < 16 || clearingAt(x, z) > 0.02 || clearingAt(x + 45, z) > 0.3 || clearingAt(x - 45, z) > 0.3) continue;
+    if (nearWall(x, z, 46) || inFall(x, z, 40)) continue;
+    if (riverDist(x, z) < 34 || clearingAt(x, z) > 0.02 || clearingAt(x + 45, z) > 0.3 || clearingAt(x - 45, z) > 0.3) continue;
     if (groveAt(x, z) < 0.4 || slopeAt(x, z) > 0.7 || blocked(x, z)) continue;
     const u = hsh(i, j, 4);
     const kind = u < 0.45 ? 0 : u < 0.72 ? 1 : 2;
@@ -183,6 +186,7 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
     const x = -7400 + rng() * 13000, z = -8000 + rng() * 8000;
     if (cliffSide(x, z) > -90) continue;
     const r = riverDist(x, z), h = heightAt(x, z);
+    if (nearWall(x, z, 20) || inFall(x, z, 10)) continue;
     if (r < 8 || r > 110 || h < WORLD.waterY + 0.6 || h > 90 || clearingAt(x, z) > 0.1 || blocked(x, z)) continue;
     bucket(x, z).vines.push({ x, z, y: h - 1, sc: 0.55 + rng() * 0.75, rot: rng() * TAU, v: (rng() * 2) | 0 });
     made++;

@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { WORLD, SITES, BIOMES } from '../config.js';
 import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
 import { clearingAt, cliffSide } from './kinglor.js';
+import { nearWall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
 import { mulberry32, TAU } from '../utils/math.js';
 
@@ -41,23 +42,28 @@ function species(kind, near) {
   const trunk = (pts, radii) => G.tube(near ? pts : [pts[0], pts[pts.length - 1]], near ? radii : [radii[0], radii[radii.length - 1]], sides, BARK);
   const k = near ? 1 : 0.17, big = near ? 1 : 2.15;
   const n = (v) => Math.max(5, Math.round(v * k));
-  if (kind === 0) {          // broad dome
-    trunk([[0, -2, 0], [0.7, 8, 0.2], [0, 18, 0]], [1.7, 1.0, 0.6]);
-    if (near) for (let i = 0; i < 4; i++) { const a = i * 1.7; branches(G, rng, [0, 13, 0], [Math.cos(a) * 8, 22, Math.sin(a) * 8], 0.55); }
-    crown(G, rng, { c: [0, 22.5, 0], rx: 12, ry: 7.6, n: n(100), size: 3.5 * big, sway: 0.3, under: 0.35, glowEvery: near ? 23 : 0 });
-  } else if (kind === 1) {   // tiered spire
-    trunk([[0, -2, 0], [-0.5, 15, 0], [0, 32, 0]], [1.5, 0.9, 0.3]);
-    for (const [y, rx, ry, c] of [[16, 10.5, 2.8, 40], [24.5, 8, 2.4, 30], [32, 5, 2.8, 22]]) crown(G, rng, { c: [0, y, 0], rx, ry, n: n(c), size: 3.3 * big, cell: CELL.frond, sway: 0.3, under: 0.3 });
-  } else if (kind === 2) {   // umbrella
-    trunk([[0, -2, 0], [2.2, 13, 0.5], [0, 27, 0]], [1.9, 1.0, 0.7]);
-    if (near) for (let i = 0; i < 5; i++) { const a = i * 1.26; branches(G, rng, [1.2, 19, 0.3], [Math.cos(a) * 11, 28, Math.sin(a) * 11], 0.55); }
-    crown(G, rng, { c: [0, 28.5, 0], rx: 16, ry: 3.8, n: n(115), size: 3.3 * big, cell: CELL.frond, sway: 0.35, under: 0.3, glowEvery: near ? 17 : 0 });
-    if (near) for (let i = 0; i < 12; i++) { const a = rng() * TAU, r = 6 + rng() * 9; strand(G, [Math.cos(a) * r, 27.5, Math.sin(a) * r], 5 + rng() * 9, 1.1, { v: 0.62, glow: i % 3 === 0 ? 0.6 : 0 }); }
-  } else {                   // weeping
-    trunk([[0, -2, 0], [-1, 10, 0.6], [0, 20, 0]], [1.8, 1.1, 0.6]);
-    crown(G, rng, { c: [0, 21, 0], rx: 9.5, ry: 8.5, n: n(68), size: 3.3 * big, sway: 0.3, under: 0.2, glowEvery: near ? 19 : 0 });
-    const m = near ? 26 : 5;
-    for (let i = 0; i < m; i++) { const a = i / m * TAU + rng() * 0.4, r = 6 + rng() * 4.5; strand(G, [Math.cos(a) * r, 16 + rng() * 6, Math.sin(a) * r], 8 + rng() * 9, near ? 1.4 : 3, { v: 0.72, sway: 0.8 }); }
+  const pad = (x, y, z, rx, ry, cards, cell = CELL.leaf) => crown(G, rng, { c: [x, y, z], rx, ry, n: n(cards), size: 2.7 * big, cell, sway: 0.35, under: 0.15, glowEvery: near ? 23 : 0 });
+  const arm = (y0, x, y, z, r = 0.5) => { if (near) branches(G, rng, [0, y0, 0], [x, y - 1, z], r); else G.tube([[0, y0, 0], [x, y - 1, z]], [r, r * 0.4], 3, BARK); };
+  if (kind === 0) {          // layered: separate flat pads held out on bare limbs
+    trunk([[0, -2, 0], [0.9, 12, 0.3], [0, 25, 0]], [1.4, 0.75, 0.4]);
+    for (const [a, r, y, w] of [[0.3, 9.5, 19, 6.2], [2.5, 10.5, 23, 6.6], [4.4, 8.5, 27, 5.6]]) {
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      arm(y - 8, x, y, z); pad(x, y, z, w, 1.9, 34);
+    }
+    pad(0.4, 30.5, -0.5, 7, 2.6, 40);
+  } else if (kind === 1) {   // tiered spire, well spaced
+    trunk([[0, -2, 0], [-0.5, 18, 0], [0, 39, 0]], [1.3, 0.75, 0.25]);
+    for (const [y, rx, ry, c] of [[17, 9.5, 1.7, 30], [28, 7.2, 1.6, 22], [39, 4.6, 2.2, 16]]) pad(0, y, 0, rx, ry, c, CELL.frond);
+  } else if (kind === 2) {   // umbrella: tall thin bole, thin flat parasol
+    trunk([[0, -2, 0], [2.4, 16, 0.5], [0, 33, 0]], [1.35, 0.7, 0.45]);
+    for (let i = 0; i < 5; i++) { const a = i * 1.257; arm(26, Math.cos(a) * 11.5, 35.5, Math.sin(a) * 11.5, 0.42); pad(Math.cos(a) * 11.5, 35, Math.sin(a) * 11.5, 6, 1.4, 27, CELL.frond); }
+    pad(0, 36.5, 0, 7.5, 1.8, 30, CELL.frond);
+    if (near) for (let i = 0; i < 9; i++) { const a = rng() * TAU, r = 6 + rng() * 9; strand(G, [Math.cos(a) * r, 34.5, Math.sin(a) * r], 6 + rng() * 11, 0.9, { v: 0.62, glow: i % 3 === 0 ? 0.6 : 0 }); }
+  } else {                   // weeping: a small head and long separate tresses
+    trunk([[0, -2, 0], [-1.2, 12, 0.6], [0, 23, 0]], [1.4, 0.8, 0.45]);
+    pad(0, 24.5, 0, 7, 3.4, 40);
+    const m = near ? 17 : 5;
+    for (let i = 0; i < m; i++) { const a = i / m * TAU + rng() * 0.4, r = 6 + rng() * 5; strand(G, [Math.cos(a) * r, 21 + rng() * 5, Math.sin(a) * r], 9 + rng() * 11, near ? 1.15 : 2.6, { v: 0.72, sway: 0.8 }); }
   }
   return G.build();
 }
@@ -70,12 +76,13 @@ function farBlob() {
     const key = `${p.getX(i).toFixed(2)},${p.getY(i).toFixed(2)},${p.getZ(i).toFixed(2)}`;
     if (!cache.has(key)) cache.set(key, 0.75 + rng() * 0.55);
     const j = cache.get(key), y = p.getY(i);
-    const x = p.getX(i) * 13.5 * j, z = p.getZ(i) * 13.5 * j, yy = y > -0.3 ? 20 + y * 10 * j : 3;
+    const x = p.getX(i) * 12 * j, z = p.getZ(i) * 12 * j, yy = y > -0.3 ? 24 + y * 5.5 * j : 20;
     const l = Math.hypot(p.getX(i), y * 0.6 + 0.55, p.getZ(i));
     nor.setXYZ(i, p.getX(i) / l, (y * 0.6 + 0.55) / l, p.getZ(i) / l);
     p.setXYZ(i, x, yy, z);
   }
-  G.solid(ico, [0.62, 0.62, 0.62], { tint: 1, shade: (x, y) => y < 8 ? 0.5 : 0.75 + Math.min(1, y / 30) * 0.3 });
+  G.solid(ico, [0.62, 0.62, 0.62], { tint: 1, shade: (x, y) => y < 21 ? 0.58 : 0.78 + Math.min(1, y / 30) * 0.3 });
+  G.tube([[0, -2, 0], [0, 22, 0]], [1.6, 0.9], 3, BARK);
   return G.build();
 }
 
@@ -235,6 +242,7 @@ export function buildForest(scene, titans) {
     }
   };
   for (const t of titans) stamp(t.x, t.z, 15 * t.sc);
+  for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 2.9);
   for (const t of SITES.trees) stamp(t.x, t.z, 55);
   for (const t of SITES.bases) stamp(t.x, t.z, 115);
   const blocked = (x, z) => {
@@ -287,8 +295,8 @@ export function buildForest(scene, titans) {
       const cover = groveAt(x, z) * BIOMES[b].forest;
       // under the high canopy the forest is shorter and more open
       const under = b === 0 && cliffSide(x, z) < 0;
-      if (hsh(i, j, 3) > cover * (under ? 0.82 : 1.35) * quality.d) continue;
-      if (slopeAt(x, z) > 1.15 || blocked(x, z)) continue;
+      if (hsh(i, j, 3) > cover * (under ? 0.7 : 1.15) * quality.d) continue;
+      if (slopeAt(x, z) > 1.15 || blocked(x, z) || nearWall(x, z)) continue;
       const u = hsh(i, j, 4);
       const kind = b === 7 ? (u < 0.45 ? 0 : u < 0.8 ? 3 : 2) : b === 6 ? (u < 0.4 ? 3 : u < 0.7 ? 2 : u < 0.9 ? 0 : 1) : b === 3 ? (u < 0.5 ? 1 : 0) : (u < 0.46 ? 0 : u < 0.66 ? 1 : u < 0.84 ? 2 : 3);
       let sc = 0.68 + hsh(i, j, 5) * 0.62;
@@ -301,7 +309,7 @@ export function buildForest(scene, titans) {
       else push(trees[kind], x, h - 0.8, z, rot, sc, sc * (0.88 + hsh(i, j, 11) * 0.3), c, v);
       if (lod === 0 && hsh(i, j, 12) < 0.55) {
         const a = hsh(i, j, 13) * TAU, r = (3 + hsh(i, j, 14) * 8) * sc;
-        push(hang, x + Math.cos(a) * r, h + (19 + hsh(i, j, 15) * 6) * sc, z + Math.sin(a) * r, a, 1, 0.6 + hsh(i, j, 16) * 1.1, c, v * 0.85);
+        push(hang, x + Math.cos(a) * r, h + (21 + hsh(i, j, 15) * 7) * sc, z + Math.sin(a) * r, a, 1, 0.6 + hsh(i, j, 16) * 1.1, c, v * 0.85);
       }
       sumH += h; count++; if (h > maxH) maxH = h; if (h < minH) minH = h;
     }
@@ -341,7 +349,7 @@ export function buildForest(scene, titans) {
       }
       if (h < WORLD.waterY + 1.6) { if (u < 0.6) push(L.grass, x, Math.max(h, WORLD.waterY - 0.3), z, rot, 0.9 + r2, 1.8 + r3 * 1.6, p[0], 0.8); continue; }
       const sl = slopeAt(x, z);
-      if (sl > 1.15 || blocked(x, z)) continue;
+      if (sl > 1.15 || blocked(x, z) || nearWall(x, z, -18)) continue;
       if (clearingAt(x, z) > 0.3) {
         if (u < 0.04) push(L.log, x, h - 0.1, z, rot, 0.6 + r2, 0.7 + r3 * 0.6, c);
         else if (u < 0.09) push(L.rock, x, h + 0.3, z, rot, 1 + r2 * 3, 0.7 + r3 * 2, c);

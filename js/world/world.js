@@ -10,6 +10,8 @@ import { buildWildlife } from './wildlife.js';
 import { paintShade, paintIsles, updateAir } from './haze.js';
 import { buildCanopy } from './canopy.js';
 import { buildRange } from './range.js';
+import { buildCliffs } from './cliffs.js';
+import { buildHometrees } from './hometree.js';
 import { BIOMES } from '../config.js';
 import { Wake } from './wake.js';
 import { QUALITY, SPAWN, WORLD } from '../config.js';
@@ -31,10 +33,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   const islands = await buildIslands(scene, yieldFrame);
   onProgress(0.7, 'Lifting the floating chains…'); await yieldFrame();
   const crags = buildCrags(scene, flora);
+  onProgress(0.71, 'Cutting the gorges…'); await yieldFrame();
+  const cliffs = buildCliffs(scene);
+  onProgress(0.715, 'Raising the hometrees…'); await yieldFrame();
+  const hometrees = buildHometrees(scene);
   onProgress(0.72, 'Raising the high canopy…'); await yieldFrame();
   flora.forest.avoid(crags.pillars);
   const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars });
-  paintShade(canopy.discs(), (b) => BIOMES[b].forest);
+  paintShade(canopy.discs().concat(hometrees.discs), (b) => BIOMES[b].forest);
   onProgress(0.73, 'Lifting the Boundless Range…'); await yieldFrame();
   const range = buildRange(scene);
   paintIsles(range.list);
@@ -56,10 +62,10 @@ export async function buildWorld(scene, renderer, onProgress) {
 
   let elapsed = 0;
   const api = {
-    terrain, water, sky, flora, islands, decor, wildlife, canopy, range, crags,
+    terrain, water, sky, flora, islands, decor, wildlife, canopy, range, crags, cliffs, hometrees,
     minimapCanvas: terrain.minimapCanvas,
     spiritTrees: flora.spiritTrees,
-    colliders: [...flora.colliders, ...islands.colliders, ...crags.colliders, ...range.colliders],
+    colliders: [...flora.colliders, ...islands.colliders, ...crags.colliders, ...range.colliders, ...hometrees.colliders],
     seedsActive: false,
     update(dt, camera, playerPos) {
       elapsed += dt;
@@ -75,6 +81,8 @@ export async function buildWorld(scene, renderer, onProgress) {
       flora.seeds.update(dt, elapsed, playerPos, api.seedsActive);
       islands.update(elapsed, dt, night);
       crags.update(elapsed, playerPos);
+      cliffs.update(elapsed, playerPos, night);
+      hometrees.update(playerPos);
       decor.update(dt, night, playerPos);
       wildlife.update(dt, playerPos, night);
     },
@@ -82,6 +90,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       const Q = QUALITY[q] || QUALITY.high;
       flora.setDensity(Q.flora, Q.spores, q);
       crags.setDensity(Q.flora);
+      cliffs.setDensity(Q.flora);
       decor.setDensity(Q.flora);
       wildlife.setDensity(Q.flora);
       canopy.setQuality(q);

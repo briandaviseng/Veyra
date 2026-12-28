@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { WORLD, SITES, SPAWN, riverX } from '../config.js';
 import { KARST, RIDGES, RIVER_SPANS, RING_PATH, mapPoint, riverDist, clearingAt, cliffSide, boundaryZ } from './kinglor.js';
 import { heightAt } from './terrain.js';
+import { nearWall, inFall, edgeDist, GREAT_TREES } from './plateau.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, shuffle, TAU } from '../utils/math.js';
@@ -108,6 +109,8 @@ export function buildCrags(scene, flora) {
   const nearPath = (x, z, r) => RING_PATH.some(([ax, az]) => Math.hypot(x - ax, z - az) < r);
   const crowded = (x, z, R) => pts.some(p => Math.hypot(x - p.x, z - p.z) < (R + p.R) * 1.3);
   const push = (x, z, R, H, y, kind) => pts.push({ x, z, R, H, y, kind, v: pts.length % 2, rot: rng() * TAU });
+  // pillars keep off the tablelands' faces, out of the falls and clear of the hometrees
+  const taken = (x, z, R) => nearWall(x, z, R * 1.2) || inFall(x, z, R * 1.3) || GREAT_TREES.some(t => Math.hypot(x - t.x, z - t.z) < 230 + R);
 
   // Rising Spires: great slender towers of rock standing far out of the canopy
   {
@@ -117,7 +120,7 @@ export function buildCrags(scene, flora) {
       const a = rng() * TAU, q = Math.pow(rng(), giant ? 0.6 : 0.5);
       const x = cx + Math.cos(a) * q * 1150, z = cz + Math.sin(a) * q * 800;
       const R = giant ? randRange(rng, 76, 118) : randRange(rng, 28, 56);
-      if (riverDist(x, z) < R * 1.2 + 8 || nearSite(x, z, 150 + R) || nearPath(x, z, R + 90) || crowded(x, z, R)) continue;
+      if (riverDist(x, z) < R * 1.2 + 8 || nearSite(x, z, 150 + R) || nearPath(x, z, R + 90) || crowded(x, z, R) || taken(x, z, R)) continue;
       push(x, z, R, giant ? randRange(rng, 520, 780) : randRange(rng, 220, 440), heightAt(x, z) - 16, 'spire');
       made++;
     }
@@ -147,7 +150,7 @@ export function buildCrags(scene, flora) {
 
   // Kinglor's rock-mound country
   const fits = (x, z, R) => !(riverDist(x, z) < R * 1.1 + 6 || clearingAt(x, z) > 0.05 || nearSite(x, z, 170 + R) ||
-    Math.hypot(x - SPAWN.x, z - SPAWN.z) < 190 + R || nearPath(x, z, R + 70) || crowded(x, z, R) || underGreat(x, z, R + 70));
+    Math.hypot(x - SPAWN.x, z - SPAWN.z) < 190 + R || nearPath(x, z, R + 70) || crowded(x, z, R) || underGreat(x, z, R + 70) || taken(x, z, R));
   const mound = (x, z, big, tall = 1) => {
     const R = big ? randRange(rng, 48, 78) : randRange(rng, 20, 44);
     if (cliffSide(x, z) > -110 - R || !fits(x, z, R)) return false;
@@ -181,7 +184,7 @@ export function buildCrags(scene, flora) {
   for (let x = -7000; x < 5400; x += randRange(rng, 70, 115)) {
     const z = boundaryZ(x) + randRange(rng, -25, 20);
     const R = randRange(rng, 28, 60);
-    if (riverDist(x, z) < R + 30 || Math.abs(x - riverX(z)) < 240 + R || nearSite(x, z, 180 + R) || nearPath(x, z, R + 90)) continue;
+    if (riverDist(x, z) < R + 30 || Math.abs(x - riverX(z)) < 240 + R || nearSite(x, z, 180 + R) || nearPath(x, z, R + 90) || inFall(x, z, R * 1.3)) continue;
     const top = heightAt(x, z + 130), base = heightAt(x, z - 100);
     if (top - base < 60) continue;
     push(x, z, R, (top - base) * randRange(rng, 0.66, 1.06) + 14, base - 12, 'mound');
@@ -198,7 +201,7 @@ export function buildCrags(scene, flora) {
         const t = (k + randRange(rng, 0.15, 0.85)) / n, side = randRange(rng, -130, 130);
         const x = ax + (bx - ax) * t - (bz - az) / len * side, z = az + (bz - az) * t + (bx - ax) / len * side;
         const T = randRange(rng, 13, 24), L = randRange(rng, 55, 105);
-        if (riverDist(x, z) < L + 15 || clearingAt(x, z) > 0.05 || nearSite(x, z, 190) || nearPath(x, z, L + 80) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 320) continue;
+        if (taken(x, z, L * 0.7) || riverDist(x, z) < L + 15 || clearingAt(x, z) > 0.05 || nearSite(x, z, 190) || nearPath(x, z, L + 80) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 320) continue;
         const h = heightAt(x, z);
         if (h < 60) continue;
         const yaw = Math.atan2(bx - ax, bz - az) + randRange(rng, -0.2, 0.2);
@@ -326,6 +329,7 @@ export function buildCrags(scene, flora) {
     if (t.south && (nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 || cliffSide(x, z) > -200)) continue;
     const ya = Math.max(heightAt(x - dx, z - dz), WORLD.waterY - 3), yb = Math.max(heightAt(x + dx, z + dz), WORLD.waterY - 3);
     if (Math.max(ya, yb) > 260 || Math.abs(ya - yb) > 90) continue;
+    if (t.south && [-1, -0.5, 0, 0.5, 1].some(e => nearWall(x + dx * e, z + dz * e, 24) || inFall(x + dx * e, z + dz * e, 30) || edgeDist(x + dx * e, z + dz * e, 0) > -40)) continue;
     arches.push({ x, z, dx, dz, span, ya, yb, rise: span * randRange(rng, 0.46, 0.7), thick: span * randRange(rng, 0.065, 0.1), seed: arches.length });
     if (t.south) southN++; else northN++;
   }
