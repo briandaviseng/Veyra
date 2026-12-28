@@ -1,12 +1,12 @@
-/* VEYRA service worker v2.0.0 — huge streamed map, dense forest, arches,
-   living herds, new dragon. Purges older caches; SWR for same-origin assets. */
-const VERSION = 'veyra-v2.0.0';
+/* VEYRA service worker v3.0.0 — the Kinglor forest at true scale,
+   canopy you can fly under. Purges older caches; SWR for same-origin assets. */
+const VERSION = 'veyra-v3.1.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
   './js/main.js', './js/app.js', './js/config.js', './js/state.js', './js/audio.js', './js/spotify.js',
   './js/utils/math.js', './js/utils/noise.js', './js/utils/textures.js',
-  './js/world/terrain.js', './js/world/tiles.js', './js/world/foliage.js', './js/world/forest.js', './js/world/haze.js', './js/world/wake.js', './js/world/wildlife.js',
+  './js/world/terrain.js', './js/world/tiles.js', './js/world/foliage.js', './js/world/forest.js', './js/world/haze.js', './js/world/kinglor.js', './js/world/canopy.js', './js/world/range.js', './js/world/wake.js', './js/world/wildlife.js',
   './js/world/water.js', './js/world/sky.js', './js/world/flora.js',
   './js/world/floating.js', './js/world/crags.js', './js/world/rock.js', './js/world/decor.js', './js/world/world.js',
   './js/entities/particles.js', './js/entities/dragon.js', './js/entities/rider.js',
