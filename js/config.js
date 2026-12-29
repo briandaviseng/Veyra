@@ -90,6 +90,14 @@ export const FLORA = {
   seeds: 200
 };
 
+// Look tuning: change a number, reload.
+export const PASS1_TUNE = {
+  fogDensity: 1,              // ground mist strength (0 = none, 2 = twice as thick)
+  fogHeight: 40,              // metres of height over which the mist thins to about a third
+  bloomStrength: 0.3,         // glow by day; rises toward night by itself
+  toneMappingExposure: 1.06   // overall brightness
+};
+
 export const QUALITY = {
   low:    { pr: 1,   bloom: false, shadow: 0,    flora: 0.26, spores: 0.4, clouds: 6,  fx: 0.5,  bloomMul: 0 },
   medium: { pr: 1.5, bloom: true,  shadow: 1024, flora: 0.5,  spores: 0.7, clouds: 10, fx: 0.75, bloomMul: 0.8 },

@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { QUALITY, DIFF, SPAWN } from './config.js';
+import { QUALITY, DIFF, SPAWN, PASS1_TUNE } from './config.js';
 import { State, Bus, setMode, loadAll, saveSettings, saveGame, flushSave } from './state.js';
 import { buildTextures } from './utils/textures.js';
 import { buildWorld } from './world/world.js';
@@ -43,17 +43,18 @@ function setupRenderer() {
   renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight);
   renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.06;
+  renderer.toneMappingExposure = PASS1_TUNE.toneMappingExposure;
   renderer.setClearColor(0x060a18);
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, innerWidth / innerHeight, 1, 14500);
   camera.position.set(SPAWN.x, SPAWN.y + 6, SPAWN.z - 24);
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.34, 0.5, 0.9);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), PASS1_TUNE.bloomStrength, 0.5, 0.9);
   composer.addPass(bloomPass);
   composer.addPass(new OutputPass());
   canvas.addEventListener('webglcontextlost', (e) => {
@@ -217,9 +218,9 @@ function loop(now) {
   updatePointScale();
 
   const atmos = world.sky.atmos;
-  renderer.toneMappingExposure = atmos.exposure;
+  renderer.toneMappingExposure = PASS1_TUNE.toneMappingExposure * atmos.exposure;
   const Q = QUALITY[State.settings.quality] || QUALITY.high;
-  bloomPass.strength = (0.3 + atmos.night * 0.34) * (Q.bloomMul || 1);
+  bloomPass.strength = PASS1_TUNE.bloomStrength * (1 + atmos.night * 1.13) * (Q.bloomMul || 1);
 
   const p = gp.player;
   Sound.update(dt, {
