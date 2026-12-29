@@ -92,8 +92,8 @@ export const FLORA = {
 
 // Look tuning: change a number, reload.
 export const PASS1_TUNE = {
-  fogDensity: 1,              // ground mist strength (0 = none, 2 = twice as thick)
-  fogHeight: 40,              // metres of height over which the mist thins to about a third
+  fogDensity: 1.65,              // ground mist strength (0 = none, 2 = twice as thick)
+  fogHeight: 75,              // metres of height over which the mist thins to about a third
   bloomStrength: 0.3,         // glow by day; rises toward night by itself
   toneMappingExposure: 1.06   // overall brightness
 };
