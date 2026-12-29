@@ -2,8 +2,9 @@
 // lit surface gets it: shade under the canopy, drifting cloud shadows, haze
 // that pools low, and warmth in the air toward the sun.
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, PASS1_TUNE } from '../config.js';
 import { heightAt, groveAt, biomeAt } from './terrain.js';
+import { falls, CASCADES } from './plateau.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 
 const MAP = 1536;
@@ -12,7 +13,8 @@ const shadeMap = new THREE.DataTexture(mapData, MAP, MAP, THREE.RGBAFormat);
 shadeMap.minFilter = shadeMap.magFilter = THREE.LinearFilter;
 shadeMap.needsUpdate = true;
 
-// Shadows cast by the floating mountains: R cover, G height of their undersides.
+// R, G: shadows cast by the floating mountains (cover, height of their undersides).
+// B: where ground mist gathers (rivers, lakes, valley floors, waterfall bases).
 const ISLE = 512, TALL = 1400;
 const isleData = new Uint8Array(ISLE * ISLE * 4);
 const isleMap = new THREE.DataTexture(isleData, ISLE, ISLE, THREE.RGBAFormat);
@@ -73,7 +75,9 @@ export const AIR = {
   uCloudMap: { value: cloudTex },
   uAirSun: { value: new Float32Array([0, 1, 0, 1]) },     // sun direction, daylight strength
   uAirWarm: { value: new Float32Array([1, 0.85, 0.6]) },  // colour of the air toward the sun
-  uAirT: { value: new Float32Array([0, 0, 0, 0]) }        // time
+  uAirT: { value: new Float32Array([0, 0, 0, 0]) },       // time
+  // mist height and strength; an array so one write reaches every material
+  uFogMist: { value: new Float32Array([PASS1_TUNE.fogHeight, PASS1_TUNE.fogDensity]) }
 };
 for (const lib of Object.values(THREE.ShaderLib)) Object.assign(lib.uniforms, AIR);
 
@@ -81,6 +85,16 @@ export const AIR_GLSL = `
   uniform sampler2D uShadeMap, uCloudMap, uIsleMap;
   uniform vec4 uAirSun, uAirT;
   uniform vec3 uAirWarm;
+  uniform vec2 uFogMist;
+  // Ground mist: thickest low over water and fall pools, gone on high ground and floating rock.
+  float airMist(vec3 w, float dist){
+    float low = exp(-max(w.y - ${(WORLD.waterY + 4).toFixed(1)}, 0.0) / max(uFogMist.x, 1.0));
+    if (low < 0.004) return 0.0;
+    float pool = texture2D(uIsleMap, (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).b;
+    float wisp = texture2D(uCloudMap, w.xz / 900.0 + uAirT.x * vec2(0.0021, 0.0009)).g;
+    float reach = 1.0 - exp(-max(dist - 60.0, 0.0) * 0.0017);
+    return clamp(low * reach * mix(0.16, 0.6, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
+  }
   float airShade(vec3 w){
     if (uAirSun.w <= 0.001) return 0.0;
     vec2 uv = (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)};
@@ -140,8 +154,7 @@ THREE.ShaderChunk.fog_fragment = `
   }
   #ifdef FOG_EXP2
     float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
-    float low = exp( - max( vFogWorld.y - 12.0, 0.0 ) / 75.0 );
-    fogFactor = clamp( fogFactor + low * ( 1.0 - exp( - max( vFogDepth - 90.0, 0.0 ) * 0.0007 ) ) * 0.28, 0.0, 1.0 );
+    fogFactor += airMist( vFogWorld, vFogDepth ) * ( 1.0 - fogFactor );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
@@ -160,6 +173,7 @@ THREE.ShaderChunk.fog_fragment = `
 // B cover of the lower forest, A ground height.
 export function paintShade(discs, forestOf) {
   const cell = WORLD.size / MAP;
+  const wet = new Float32Array(ISLE * ISLE), per = MAP / ISLE;
   for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
     const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
     const h = heightAt(x, z), k = (j * MAP + i) * 4;
@@ -167,7 +181,11 @@ export function paintShade(discs, forestOf) {
     const cover = h > WORLD.waterY + 1 ? groveAt(x, z) * forestOf(biomeAt(x, z)) : 0;
     mapData[k + 2] = Math.max(0, Math.min(255, (cover - 0.25) * 2 * 255));
     mapData[k + 3] = Math.max(0, Math.min(255, h / 600 * 255));
+    // water counts fully, ground just above it partly
+    const w = ((j / per) | 0) * ISLE + ((i / per) | 0);
+    wet[w] += Math.max(0, Math.min(1, (WORLD.waterY + 11 - h) / 10)) / (per * per);
   }
+  paintMist(wet);
   for (const d of discs) {
     const cx = (d.x + WORLD.half) / cell - 0.5, cz = (d.z + WORLD.half) / cell - 0.5, r = d.r / cell;
     const reach = Math.ceil(r + 3);
@@ -183,7 +201,38 @@ export function paintShade(discs, forestOf) {
   shadeMap.needsUpdate = true;
 }
 
+// Spread the wet ground out over its banks, then add the foot of every waterfall.
+function paintMist(wet) {
+  const R = 4, tmp = new Float32Array(ISLE * ISLE);
+  const blur = (src, dst, step, stride) => {
+    for (let a = 0; a < ISLE; a++) {
+      let sum = 0;
+      for (let b = -R; b < ISLE; b++) {
+        if (b + R < ISLE) sum += src[a * stride + (b + R) * step];
+        if (b - R - 1 >= 0) sum -= src[a * stride + (b - R - 1) * step];
+        if (b >= 0) dst[a * stride + b * step] = sum / (R * 2 + 1);
+      }
+    }
+  };
+  blur(wet, tmp, 1, ISLE); blur(tmp, wet, ISLE, 1);
+  const cell = WORLD.size / ISLE;
+  const feet = falls().map(f => [f.pool.x, f.pool.z, f.pool.r * 2.2])
+    .concat(CASCADES.map(c => [c.pool.x, c.pool.z, c.pool.r * 2.2]));
+  for (let j = 0; j < ISLE; j++) for (let i = 0; i < ISLE; i++) {
+    let v = Math.min(1, wet[j * ISLE + i] * 2.2);
+    const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
+    for (const [fx, fz, r] of feet) {
+      const d = Math.hypot(x - fx, z - fz);
+      if (d < r) v = Math.max(v, Math.min(1, (r - d) / (r * 0.5)));
+    }
+    isleData[(j * ISLE + i) * 4 + 2] = v * 255;
+  }
+  isleMap.needsUpdate = true;
+}
+
 export function updateAir(atmos, t) {
+  AIR.uFogMist.value[0] = PASS1_TUNE.fogHeight;
+  AIR.uFogMist.value[1] = PASS1_TUNE.fogDensity;
   const s = AIR.uAirSun.value, w = AIR.uAirWarm.value;
   s[0] = atmos.lightDir.x; s[1] = atmos.lightDir.y; s[2] = atmos.lightDir.z;
   // long low light already darkens things; shade eases off with the sun

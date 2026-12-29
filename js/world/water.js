@@ -123,7 +123,7 @@ export function buildWater(scene, heightTex, colorTex) {
 
         col *= mix(vec3(1.0), vec3(0.3, 0.4, 0.6), airShade(vWorld));
         float fog = 1.0 - exp(-uFogDensity*uFogDensity*dist*dist);
-        fog = clamp(fog + (1.0 - exp(-max(dist - 90.0, 0.0)*0.0007))*0.28, 0.0, 1.0);
+        fog += airMist(vWorld, dist) * (1.0 - fog);
         col = mix(col, uFogColor, fog);
         float alpha = mix(0.74, 0.97, smoothstep(0.2, 3.0, depth)) + fres*0.04;
         alpha *= smoothstep(-0.3, 0.25, depth);

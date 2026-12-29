@@ -126,11 +126,11 @@ export function buildSky(scene) {
   sun.shadow.camera.top = 260; sun.shadow.camera.bottom = -260;
   sun.shadow.camera.near = 50; sun.shadow.camera.far = 1600;
   sun.shadow.camera.updateProjectionMatrix();
-  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 1.5;
+  sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.15;
   scene.add(sun); scene.add(sun.target);
-  const hemi = new THREE.HemisphereLight(0x9fd0cc, 0x2f4436, 0.55);
+  const hemi = new THREE.HemisphereLight(0x9fd0cc, 0x2f4436, 0.95);
   scene.add(hemi);
-  const amb = new THREE.AmbientLight(0x141d40, 0.1);
+  const amb = new THREE.AmbientLight(0x141d40, 0.08);
   scene.add(amb);
 
   scene.fog = new THREE.FogExp2(0xa8cfc6, 0.000168);
@@ -138,7 +138,7 @@ export function buildSky(scene) {
   const atmos = {
     night: 0, sunDir: new THREE.Vector3(0, 1, 0), lightDir: new THREE.Vector3(0, 1, 0),
     fogColor: new THREE.Color(), horizon: new THREE.Color(), zenith: new THREE.Color(),
-    sunCol: new THREE.Color(), fogDensity: 0.000168, exposure: 1.06
+    sunCol: new THREE.Color(), fogDensity: 0.000168, exposure: 1   // times PASS1_TUNE.toneMappingExposure
   };
   const kA = { zen: new THREE.Color(), hor: new THREE.Color(), sun: new THREE.Color(), fog: new THREE.Color(), hs: new THREE.Color(), hg: new THREE.Color(), si: 1 };
   const moonDir = new THREE.Vector3();
@@ -174,7 +174,7 @@ export function buildSky(scene) {
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
       atmos.fogDensity = 0.000168 - night * 0.00001;
-      atmos.exposure = 1.06 - night * 0.04;
+      atmos.exposure = 1 - night * 0.038;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;
       uniforms.uZenith.value.copy(kA.zen);
@@ -184,11 +184,14 @@ export function buildSky(scene) {
       scene.fog.color.copy(kA.fog);
       scene.fog.density = atmos.fogDensity;
       sun.color.copy(kA.sun);
-      sun.intensity = kA.si;
+      // by day a stronger key and weaker fill, so crowns, cliffs and arches model clearly
+      sun.intensity = kA.si * lerp(1.12, 1, night);
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
-      hemi.intensity = lerp(1.15, 0.75, night);
-      amb.intensity = lerp(0.1, 0.32, night);
+      hemi.intensity = lerp(0.95, 0.75, night);
+      amb.intensity = lerp(0.08, 0.32, night);
       const texel = 520 / sun.shadow.mapSize.x;
+      // just enough offset to stop acne at this shadow resolution
+      sun.shadow.normalBias = clamp(texel * 0.6, 0.08, 0.25);
       const fx = Math.round(focus.x / texel) * texel, fz = Math.round(focus.z / texel) * texel;
       sun.position.set(fx + atmos.lightDir.x * 700, focus.y + atmos.lightDir.y * 700, fz + atmos.lightDir.z * 700);
       sun.target.position.set(fx, focus.y, fz);
