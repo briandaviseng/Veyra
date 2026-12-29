@@ -133,7 +133,7 @@ export function buildSky(scene) {
   const amb = new THREE.AmbientLight(0x141d40, 0.08);
   scene.add(amb);
 
-  scene.fog = new THREE.FogExp2(0xa8cfc6, 0.000168);
+  scene.fog = new THREE.FogExp2(0xa8cfc6, 0.00024);
 
   const atmos = {
     night: 0, sunDir: new THREE.Vector3(0, 1, 0), lightDir: new THREE.Vector3(0, 1, 0),
@@ -173,7 +173,7 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.000168 - night * 0.00001;
+      atmos.fogDensity = 0.00024 - night * 0.00001;
       atmos.exposure = 1 - night * 0.038;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;
@@ -187,7 +187,7 @@ export function buildSky(scene) {
       // by day a stronger key and weaker fill, so crowns, cliffs and arches model clearly
       sun.intensity = kA.si * lerp(1.12, 1, night);
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
-      hemi.intensity = lerp(0.95, 0.75, night);
+      hemi.intensity = lerp(0.89, 0.75, night);
       amb.intensity = lerp(0.08, 0.32, night);
       const texel = 520 / sun.shadow.mapSize.x;
       // just enough offset to stop acne at this shadow resolution
