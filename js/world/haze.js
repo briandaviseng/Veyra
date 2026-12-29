@@ -92,8 +92,8 @@ export const AIR_GLSL = `
     if (low < 0.004) return 0.0;
     float pool = texture2D(uIsleMap, (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).b;
     float wisp = texture2D(uCloudMap, w.xz / 900.0 + uAirT.x * vec2(0.0021, 0.0009)).g;
-    float reach = 1.0 - exp(-max(dist - 60.0, 0.0) * 0.0017);
-    return clamp(low * reach * mix(0.16, 0.6, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
+    float reach = 1.0 - exp(-max(dist - 35.0, 0.0) * 0.0024);
+    return clamp(low * reach * mix(0.28, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
   }
   float airShade(vec3 w){
     if (uAirSun.w <= 0.001) return 0.0;
@@ -159,12 +159,12 @@ THREE.ShaderChunk.fog_fragment = `
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
   {
-    float toSun = pow( max( dot( normalize( vFogWorld - cameraPosition ), uAirSun.xyz ), 0.0 ), 5.0 );
+    float toSun = pow( max( dot( normalize( vFogWorld - cameraPosition ), uAirSun.xyz ), 0.0 ), 3.5 );
     vec3 warm = uAirWarm;
     #ifdef TONE_MAPPING
       warm = pow( warm, vec3( 0.4545 ) );
     #endif
-    vec3 air = mix( fogColor, warm, toSun * 0.5 * uAirSun.w );
+    vec3 air = mix( fogColor, warm, toSun * 0.7 * uAirSun.w );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, air, fogFactor );
   }
 #endif`;
