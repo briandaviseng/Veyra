@@ -113,6 +113,22 @@ export const PASS3_TUNE = {
   }
 };
 
+// Scale contrast and depth layering. Change a number, reload.
+export const PASS4_TUNE = {
+  scale: {             // 0 to 1: 1 = designed contrast, 0 = sizes as they were
+    forest: 1,         // smaller streamed trees, canopy trees and ground plants
+    ledge: 1,          // smaller, busier growth on cliffs, rock stacks and arches
+    hero: 1            // taller hero titans, canopy giants, spires and great arches
+  },
+  depth: {
+    haze: 0.75,        // even distance haze; 1 = as thick as before
+    peaks: 1,          // thins that haze on high ground, so ridges, spires and islands stay sharp
+    valley: 1,         // gathers ground mist into rivers and gorges; 0 = spread as before
+    sunward: 1         // warm glow in the air toward the sun
+  }
+};
+for (const k in PASS4_TUNE.scale) PASS4_TUNE.scale[k] = Math.min(1, Math.max(0, PASS4_TUNE.scale[k]));   // past 1, plants would turn inside out
+
 // Surface and layering look. 1 is the designed amount, 0 switches a thing off.
 export const PASS2_TUNE = {
   rock:    { strata: 1, crevice: 1, grain: 1, bump: 1 },
