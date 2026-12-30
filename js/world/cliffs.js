@@ -90,7 +90,7 @@ export function buildCliffs(scene) {
   const noise = makeNoise2D(3141);
   const group = new THREE.Group();
   scene.add(group);
-  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.6, 1.42, 1.14] });
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.25, 1.15, 0.98] });
 
   const regions = new Map();
   const region = (x, z) => {
@@ -98,8 +98,8 @@ export function buildCliffs(scene) {
     if (!regions.has(k)) regions.set(k, { cx: (Math.floor(x / REGION) + 0.5) * REGION, cz: (Math.floor(z / REGION) + 0.5) * REGION, pos: [], col: [], idx: [], curtain: [], curtain2: [], garden: [], tree: [], meshes: [] });
     return regions.get(k);
   };
-  const greens = [0x5fe08c, 0x3fd0a8, 0x86ec6a, 0x45c0b8, 0x6ad87a, 0xa8e860];
-  const accents = [0xe468ff, 0xff70bc, 0x58d8ff];
+  const greens = [0x3c6b49, 0x2f5e52, 0x527544, 0x34625e, 0x446c48, 0x607844];
+  const accents = [0x7d5a82, 0x8a6074, 0x497582];
   const tint = () => rng() < 0.05 ? accents[rng() * 3 | 0] : greens[rng() * greens.length | 0];
   const put = (kind, x, y, z, sx, sy = sx, yaw = rng() * TAU) => region(x, z)[kind].push({ x, y, z, sx, sy, yaw, c: tint() });
 
@@ -289,15 +289,15 @@ export function buildCliffs(scene) {
           float run = r * 94.0 - 24.0, k = clamp(run / 70.0, 0.0, 1.0);
           float churn = vn(vec2(x / 11.0, r * 7.0 - uTime * 0.9)) * 0.6 + vn(vec2(x / 4.0 + 3.0, r * 18.0 - uTime * 1.7)) * 0.4;
           float lace = smoothstep(0.35 + k * 0.3, 0.8 + k * 0.2, churn + (1.0 - k) * 0.35);
-          col = mix(vec3(0.3, 0.58, 0.58), vec3(0.9, 0.96, 0.97), lace);
+          col = mix(vec3(0.22, 0.42, 0.44), vec3(0.84, 0.89, 0.90), lace);
           alpha = edge * smoothstep(-24.0, 4.0, run) * (1.0 - smoothstep(4.0, 70.0, run)) * (0.35 + 0.65 * lace) * uFallTune.z;
           foam = lace;
         } else if (uKind > 0.5) {
-          col = mix(vec3(0.05, 0.27, 0.27), vec3(0.6, 0.8, 0.78), foam * 0.5);
+          col = mix(vec3(0.06, 0.21, 0.23), vec3(0.54, 0.68, 0.68), foam * 0.5);
           alpha = 0.9 * edge;
         } else {
           // glassy at the lip, breaking into white lace and spray below
-          col = mix(vec3(0.22, 0.52, 0.52), vec3(0.9, 0.96, 0.97), clamp(foam + vDrop * 0.55, 0.0, 1.0));
+          col = mix(vec3(0.18, 0.42, 0.44), vec3(0.84, 0.89, 0.90), clamp(foam + vDrop * 0.55, 0.0, 1.0));
           float strands = smoothstep(0.18, 0.62, c * 0.6 + b * 0.4);
           alpha = edge * mix(0.95, 0.5 + 0.5 * strands, smoothstep(0.02, 0.4, vDrop));
           alpha *= mix(1.0, 0.8 + 0.2 * a, vDrop);
