@@ -233,7 +233,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
 
   // ---------- the stone, batched per region with a plainer shape far off ----------
   const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true });
-  const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true, tint: [1.45, 1.32, 1.06] });
+  const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true, tint: [1.22, 1.14, 0.96] });
   const nearG = [stackGeo(40), stackGeo(41)], farG = [stackGeo(40, 9, 9), stackGeo(41, 9, 9)];
   const spireNear = [stackGeo(52, 34, 48), stackGeo(57, 34, 48)], spireFar = [stackGeo(52, 14, 16), stackGeo(57, 14, 16)];
   const ROCK = 2100;
@@ -286,8 +286,8 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     if (!regions.has(k)) regions.set(k, { cx: (Math.floor(x / REGION) + 0.5) * REGION, cz: (Math.floor(z / REGION) + 0.5) * REGION, curtain: [], curtain2: [], garden: [], tree: [], vines: [], meshes: [] });
     return regions.get(k);
   };
-  const greens = [0x5fe08c, 0x3fd0a8, 0x86ec6a, 0x45c0b8, 0x6ad87a, 0xa8e860];
-  const accents = [0xe468ff, 0xff70bc, 0x58d8ff];
+  const greens = [0x3c6b49, 0x2f5e52, 0x527544, 0x34625e, 0x446c48, 0x607844];
+  const accents = [0x7d5a82, 0x8a6074, 0x497582];
   const tint = () => rng() < 0.06 ? accents[rng() * 3 | 0] : greens[rng() * greens.length | 0];
   const put = (kind, x, y, z, sx, sy = sx, yaw = rng() * TAU) => region(x, z)[kind].push({ x, y, z, sx, sy, yaw, c: tint() });
   const curtain = (x, y, z, s, yaw, len = 1) => put(rng() < 0.5 ? 'curtain' : 'curtain2', x, y, z, s, s * len, yaw);
@@ -455,7 +455,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     if (Math.max(ya, yb) + higher + g.thick * 2 < skyFloor(g.x, g.z, g.span / 2)) rise = higher;
     arches.push({ ...g, ya, yb, rise, seed: arches.length });
   }
-  const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.75, 1.6, 1.3] });
+  const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.38, 1.28, 1.12] });
   const archParts = new Map();
   for (const a of arches) {
     const SEG = a.great ? 72 : 34, RAD = a.great ? 16 : 9, an = makeNoise2D(900 + a.seed);
@@ -635,7 +635,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
         // glassy at the lip and white lace toward the foot, in the great falls' colours
         float drop = clamp(1.0 - vUv.y/0.9, 0.0, 1.0);
         float foam = clamp(flow*streaks - 0.4 + drop*0.8, 0.0, 1.0);
-        vec3 col = mix(vec3(0.22, 0.52, 0.52), vec3(0.9, 0.96, 0.97), foam);
+        vec3 col = mix(vec3(0.18, 0.42, 0.44), vec3(0.84, 0.89, 0.90), foam);
         gl_FragColor = vec4(fallLit(col, foam), min(1.0, edge*streaks*0.8*smoothstep(0.0, 0.12, vUv.y)*uFallTune.x));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
