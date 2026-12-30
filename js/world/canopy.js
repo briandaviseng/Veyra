@@ -12,9 +12,10 @@ import { mulberry32, clamp, lerp, TAU } from '../utils/math.js';
 const G_ = 100;                       // planting grid
 const BUCKET = 500, SUPER = 1500;
 const RANGE = { low: [240, 1100, 3600], medium: [300, 1500, 4800], high: [450, 1900, 5800], ultra: [600, 2400, 6800] };
-const BARK = [0.4, 0.33, 0.25], PALE = [0.5, 0.47, 0.38];
-const GREENS = [0x4fd070, 0x37bd80, 0x74dc58, 0x2fae8a, 0x9ad84e, 0x45c062].map(c => new THREE.Color(c));
-const RARE = [0xd06ce8, 0xf07ab0, 0x4fd8e0, 0xd8c84c].map(c => new THREE.Color(c));
+const BARK = [0.32, 0.27, 0.21], PALE = [0.42, 0.39, 0.33];
+const GREENS = [0x3a6a47, 0x2c5a46, 0x4d7341, 0x28574f, 0x57753e, 0x33613e].map(c => new THREE.Color(c));
+const RARE = [0x7b5680, 0x8b5d72, 0x427278, 0x7a7144].map(c => new THREE.Color(c));
+
 // per species: crown radius, crown height, trunk top, trunk radius
 const SPEC = [
   { R: 43, mid: 66, top: 56, tr: 4.0 },
@@ -240,7 +241,7 @@ export function buildCanopy(scene, { titans = [], pillars = [], skyFloor = () =>
       dummy.scale.set(t.sc, t.sy || t.sc, t.sc);
       dummy.updateMatrix();
       m.setMatrixAt(i, dummy.matrix);
-      if (tinted) col.copy(t.c).multiplyScalar(t.v); else col.setRGB(0.55, 0.95, 0.75);
+      if (tinted) col.copy(t.c).multiplyScalar(t.v); else col.setRGB(0.28, 0.46, 0.34);
       m.setColorAt(i, col);
     });
     m.boundingSphere = sphere;
