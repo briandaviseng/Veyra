@@ -22,14 +22,14 @@ export const riverX = (z) => {
 export const SPAWN = { x: -930, y: 46, z: -1760, yaw: 0 };
 
 export const BIOMES = [
-  { name: 'Kinglor Rainforest', ga: 0x235c2e, gb: 0x2f7a38, rock: 0x7d766a, tint: 0xffffff, fern: 0x57a83f, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
-  { name: 'Golden Upper Plains', ga: 0xc2a13c, gb: 0xd9bc55, rock: 0x8a6f4a, tint: 0xe8d27a, fern: 0xd9bc55, base: 12, amp: 14, ridge: 0,   forest: 0.10, shroom: false },
-  { name: 'Lime Steppe',         ga: 0x8fb84a, gb: 0xa9c95e, rock: 0x6f7a52, tint: 0xd6e89a, fern: 0xa9c95e, base: 15, amp: 20, ridge: 0,   forest: 0.22, shroom: false },
-  { name: 'Clouded Forest',      ga: 0x8f7ab8, gb: 0xb49ad9, rock: 0x6a5f8a, tint: 0xc9b2f2, fern: 0xb9a0e8, base: 55, amp: 50, ridge: 60,  forest: 0.85, shroom: true },
-  { name: 'Rust Canyons',        ga: 0xa8623a, gb: 0xc07a48, rock: 0x7a4a30, tint: 0xd9a06a, fern: 0xc07a48, base: 30, amp: 20, ridge: 170, forest: 0.05, shroom: false, terrace: 24 },
-  { name: 'Ashen Spires',        ga: 0xb9c2cc, gb: 0xd8dde2, rock: 0x7d8590, tint: 0xdfe8f2, fern: 0xcfe0ea, base: 90, amp: 40, ridge: 380, forest: 0.04, shroom: false, snow: 240 },
-  { name: 'Teal Wetlands',       ga: 0x2e7a6e, gb: 0x3f8f7a, rock: 0x3a6a62, tint: 0xbff2d9, fern: 0x4fc9a8, base: 1.5, amp: 7, ridge: 0,   forest: 0.55, shroom: true },
-  { name: 'Rose Bloom',          ga: 0xb86a9e, gb: 0xd98fb8, rock: 0x8a5f7a, tint: 0xf2b2d9, fern: 0xf2b2d9, base: 18, amp: 26, ridge: 0,   forest: 0.60, shroom: true }
+  { name: 'Kinglor Rainforest',  ga: 0x1f4528, gb: 0x2a5731, rock: 0x6b675f, tint: 0xe6e8e4, fern: 0x3f6b36, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
+  { name: 'Golden Upper Plains', ga: 0x8f7c3d, gb: 0xa38e4c, rock: 0x73634b, tint: 0xd9cfa8, fern: 0x9c8b4e, base: 12, amp: 14, ridge: 0,   forest: 0.10, shroom: false },
+  { name: 'Lime Steppe',         ga: 0x687d3e, gb: 0x7b8f4d, rock: 0x5d644e, tint: 0xc2ccb0, fern: 0x7a8c4e, base: 15, amp: 20, ridge: 0,   forest: 0.22, shroom: false },
+  { name: 'Clouded Forest',      ga: 0x645b78, gb: 0x7c7191, rock: 0x595369, tint: 0xb8aec9, fern: 0x82759c, base: 55, amp: 50, ridge: 60,  forest: 0.85, shroom: true },
+  { name: 'Rust Canyons',        ga: 0x7d5139, gb: 0x916143, rock: 0x664635, tint: 0xc29e80, fern: 0x8f6246, base: 30, amp: 20, ridge: 170, forest: 0.05, shroom: false, terrace: 24 },
+  { name: 'Ashen Spires',        ga: 0x989fa6, gb: 0xb3b8bd, rock: 0x686e75, tint: 0xcfd6dc, fern: 0xb2bec4, base: 90, amp: 40, ridge: 380, forest: 0.04, shroom: false, snow: 240 },
+  { name: 'Teal Wetlands',       ga: 0x265750, gb: 0x32695e, rock: 0x344f4b, tint: 0xaac4ba, fern: 0x3b7a6c, base: 1.5, amp: 7, ridge: 0,   forest: 0.55, shroom: true },
+  { name: 'Rose Bloom',          ga: 0x7c546e, gb: 0x946883, rock: 0x6b5262, tint: 0xc7aebd, fern: 0xa8829a, base: 18, amp: 26, ridge: 0,   forest: 0.60, shroom: true }
 ];
 
 const SEEDS = [
@@ -92,10 +92,10 @@ export const FLORA = {
 
 // Look tuning: change a number, reload.
 export const PASS1_TUNE = {
-  fogDensity: 1.65,              // ground mist strength (0 = none, 2 = twice as thick)
-  fogHeight: 75,              // metres of height over which the mist thins to about a third
-  bloomStrength: 0.3,         // glow by day; rises toward night by itself
-  toneMappingExposure: 1.06   // overall brightness
+  fogDensity: 1.45,
+  fogHeight: 80,
+  bloomStrength: 0.22,
+  toneMappingExposure: 1.02
 };
 
 // Water, night glow and motion. 1 is the designed amount, 0 switches a thing off.
