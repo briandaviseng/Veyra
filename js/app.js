@@ -3,7 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { QUALITY, DIFF, SPAWN, PASS1_TUNE } from './config.js';
+import { QUALITY, DIFF, SPAWN, PASS1_TUNE, PASS3_TUNE } from './config.js';
 import { State, Bus, setMode, loadAll, saveSettings, saveGame, flushSave } from './state.js';
 import { buildTextures } from './utils/textures.js';
 import { buildWorld } from './world/world.js';
@@ -220,7 +220,7 @@ function loop(now) {
   const atmos = world.sky.atmos;
   renderer.toneMappingExposure = PASS1_TUNE.toneMappingExposure * atmos.exposure;
   const Q = QUALITY[State.settings.quality] || QUALITY.high;
-  bloomPass.strength = PASS1_TUNE.bloomStrength * (1 + atmos.night * 1.13) * (Q.bloomMul || 1);
+  bloomPass.strength = PASS1_TUNE.bloomStrength * (1 + atmos.night * 1.13 * PASS3_TUNE.night.bloom) * (Q.bloomMul || 1);
 
   const p = gp.player;
   Sound.update(dt, {

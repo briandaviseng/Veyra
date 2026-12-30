@@ -98,6 +98,36 @@ export const PASS1_TUNE = {
   toneMappingExposure: 1.06   // overall brightness
 };
 
+// Water, night glow and motion. 1 is the designed amount, 0 switches a thing off.
+export const PASS3_TUNE = {
+  falls: { foam: 1, mist: 1, apron: 1, moon: 1 },     // falling water, spray, foam where it lands, cool glint after dark
+  night: { foliage: 1, vines: 1, spirit: 1, spores: 1, motes: 1, fill: 1, bloom: 1 },
+  wake:  1,                                           // the light you stir up in water and leaves
+  air:   { rays: 1, contrast: 1 },                    // god rays; how far cloud puffs split into lit tops and shaded bellies
+  life:  { sway: 1, drift: 1, pulse: 1 },             // gusts through the forest; mist, spores and motes; breathing glow
+  tier: {                                             // glow is lifted on low, which has no bloom to help it
+    low:    { glow: 1.12, apron: 0, motion: 0 },
+    medium: { glow: 1,    apron: 1, motion: 0.8 },
+    high:   { glow: 1,    apron: 1, motion: 1 },
+    ultra:  { glow: 1,    apron: 1, motion: 1 }
+  }
+};
+
+// Surface and layering look. 1 is the designed amount, 0 switches a thing off.
+export const PASS2_TUNE = {
+  rock:    { strata: 1, crevice: 1, grain: 1, bump: 1 },
+  ground:  { moss: 1, scree: 1, shore: 1, patch: 1 },        // moss, rubble, water's edge, patchiness
+  foliage: { variation: 1, sunlit: 1, height: 1, density: 1 },
+  mist:    { banks: 1, rays: 1, puffs: 1 },                  // on top of PASS1_TUNE's ground mist
+  // What each quality setting pays for. detail: 0 none, 1 strata and ground, 2 adds fine beds.
+  tier: {
+    low:    { detail: 0, growth: 0,   mist: 0.6 },
+    medium: { detail: 1, growth: 0.5, mist: 0.85 },
+    high:   { detail: 2, growth: 1,   mist: 1 },
+    ultra:  { detail: 2, growth: 1,   mist: 1 }
+  }
+};
+
 export const QUALITY = {
   low:    { pr: 1,   bloom: false, shadow: 0,    flora: 0.26, spores: 0.4, clouds: 6,  fx: 0.5,  bloomMul: 0 },
   medium: { pr: 1.5, bloom: true,  shadow: 1024, flora: 0.5,  spores: 0.7, clouds: 10, fx: 0.75, bloomMul: 0.8 },
