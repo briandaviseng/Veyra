@@ -28,6 +28,7 @@ function giant(kind, near) {
   const leaf = near ? 1 : 0.2, big = near ? 1 : 2.25;
   const N = (v) => Math.max(4, Math.round(v * leaf));
   const trunk = (pts, radii, col = BARK) => G.tube(near ? pts : [pts[0], pts[pts.length - 1]], near ? radii : [radii[1], radii[radii.length - 1]], sides, col);
+  const tips = [];          // where the crowns sit, for the second layer of growth
   const limb = (a, b, c, r, col = BARK) => { if (near) G.tube([a, b, c], [r, r * 0.62, r * 0.25], 5, col); else G.tube([a, c], [r * 0.8, r * 0.3], 3, col); };
   const hang = (cx, cy, cz, spread, count, lo, hi) => {
     if (!near) return;
@@ -50,6 +51,7 @@ function giant(kind, near) {
     for (let i = 0; i < 6; i++) {
       const a = i / 6 * TAU + rng() * 0.45, c = Math.cos(a), s = Math.sin(a), len = 24 + rng() * 9, y = 63 + rng() * 7;
       limb([0, 44 + rng() * 10, 0], [c * len * 0.45, y - 3, s * len * 0.45], [c * len, y, s * len], 1.9);
+      tips.push([c * len, y + 2, s * len, 13]);
       crown(G, rng, { c: [c * len, y + 2, s * len], rx: 13 + rng() * 4, ry: 3.2, n: N(34), size: 3.9 * big, under: 0.15, sway: 0.45, glowEvery: near ? 21 : 0 });
       hang(c * len, y - 1, s * len, 14, 4, 8, 24);
     }
@@ -61,6 +63,7 @@ function giant(kind, near) {
       for (let i = 0; i < count; i++) {
         const a = i / count * TAU + t * 0.7 + rng() * 0.3, c = Math.cos(a), s = Math.sin(a), r = rad * (0.85 + rng() * 0.3);
         limb([0, y - 5, 0], [c * r * 0.5, y - 1, s * r * 0.5], [c * r, y - 0.5, s * r], 1.2 - t * 0.25, PALE);
+        tips.push([c * r, y + 0.5, s * r, rx * 0.85]);
         crown(G, rng, { c: [c * r, y + 0.5, s * r], rx, ry: 3.4, n: N(n), size: 3.8 * big, cell: CELL.frond, under: 0.3, sway: 0.4, glowEvery: near ? 19 : 0 });
         if (t < 2) hang(c * r, y - 2, s * r, 9, 2, 6, 17);
       }
@@ -71,9 +74,23 @@ function giant(kind, near) {
     roots(7, 16, 2.4);
     [[-24, 58, 9], [30, 62, -10], [10, 72, 24], [-6, 70, -26], [8, 77, 2]].forEach(([x, y, z], i) => {
       limb([3, 40 + i * 2.5, 0], [(x + 4) * 0.5, y - 2, z * 0.5], [x, y, z], 2.1 - i * 0.2);
+      tips.push([x, y + 3, z, 13]);
       crown(G, rng, { c: [x, y + 3, z], rx: i === 4 ? 16 : 14, ry: 4.4, n: N(38), size: 4.0 * big, under: 0.15, sway: 0.5, glowEvery: near ? 23 : 0 });
       hang(x, y - 2, z, 14, 6, 12, 30);
     });
+  }
+  if (near) {
+    // Layering: dark leaf shelves under each crown, sunlit sprays on top, long trailing tendrils.
+    const r2 = mulberry32(5200 + kind);
+    G.layer();
+    for (const [x, y, z, w] of tips) {
+      crown(G, r2, { c: [x + (r2() - 0.5) * w * 0.6, y - 4.5, z + (r2() - 0.5) * w * 0.6], rx: w * 0.72, ry: 2.4, n: 9, size: 3.2, under: 0.5, sway: 0.5, shade: 0.62 });
+      crown(G, r2, { c: [x + (r2() - 0.5) * w * 0.8, y + 3.2, z + (r2() - 0.5) * w * 0.8], rx: w * 0.55, ry: 2.0, n: 8, size: 2.6, under: 0.1, sway: 0.6, shade: 1.3 });
+      for (let i = 0; i < 3; i++) {
+        const a = r2() * TAU, q = w * (0.35 + r2() * 0.55);
+        strand(G, [x + Math.cos(a) * q, y - 2.5, z + Math.sin(a) * q], 16 + r2() * 24, 0.85, { v: 0.5 + r2() * 0.3, sway: 1.5, glow: i === 0 && r2() < 0.35 ? 0.5 : 0 });
+      }
+    }
   }
   return G.build();
 }
@@ -114,6 +131,8 @@ function tendril(seed) {
     radii.push(2.0 * (1 - t) + 0.25);
   }
   G.tube(pts, radii, 5, [0.34, 0.5, 0.28]);
+  const tip = pts[N];
+  crown(G, rng, { c: [tip[0], tip[1], tip[2]], rx: 3.2, ry: 2.4, n: 6, size: 1.7, under: 0.8, sway: 0.5, glowEvery: 4 });
   for (let i = 6; i < N; i += 2) {
     const p = pts[i], a = i * 2.4;
     G.blade(p, [p[0] + Math.cos(a) * 6, p[1] + 1.5, p[2] + Math.sin(a) * 6], 1.3, { col: [0.75, 0.75, 0.75], sway: 0.4, droop: 1.6, glow: i % 8 === 0 ? 0.3 : 0 });

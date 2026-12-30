@@ -2,14 +2,45 @@
 // Every plant in the world draws with this program, so dense forest stays cheap.
 import * as THREE from 'three';
 import { mulberry32 } from '../utils/math.js';
+import { WORLD, PASS2_TUNE, PASS3_TUNE } from '../config.js';
 import { Wake, WAKE_N } from './wake.js';
 
 export const FOL = {
   uTime: { value: 0 }, uNight: { value: 0 },
   uFill: { value: new THREE.Color(0.1, 0.12, 0.1) },
   uSunDir: { value: new THREE.Vector3(0, 1, 0) },
-  uSunCol: { value: new THREE.Color(1, 0.9, 0.7) }
+  uSunCol: { value: new THREE.Color(1, 0.9, 0.7) },
+  uTone: { value: new THREE.Vector3(1, 1, 1) },     // variation, sunlit warmth, height lift
+  uBio: { value: 0 },                               // how awake the night glow is
+  uLife: { value: new THREE.Vector2(1, 1) }         // gusts, breathing glow
 };
+
+// The glow wakes after the sun has begun to dim and is full before the darkest hour,
+// so dusk hands over to night in stages.
+let glowTier = 1, awake = 0;
+export const bio = () => awake;
+export function setBio(night) {
+  const t = Math.max(0, Math.min(1, (night - 0.15) / 0.75));
+  awake = t * t * (3 - 2 * t) * glowTier;
+  FOL.uBio.value = awake * PASS3_TUNE.night.foliage;
+}
+
+// Geometry that carries a second layer of growth (see Geo.layer): quality decides how much shows.
+const growable = new Set();
+let growth = 1;
+const applyGrowth = (g) => {
+  const { base, full } = g.userData;
+  g.setDrawRange(0, base + Math.floor((full - base) / 6 * growth) * 6);
+};
+export function setFoliageQuality(q) {
+  const T = PASS2_TUNE.tier[q] || PASS2_TUNE.tier.high, F = PASS2_TUNE.foliage;
+  FOL.uTone.value.set(F.variation, F.sunlit, F.height);
+  growth = Math.max(0, Math.min(1, T.growth * F.density));
+  const N = PASS3_TUNE.tier[q] || PASS3_TUNE.tier.high;
+  glowTier = N.glow;
+  FOL.uLife.value.set(PASS3_TUNE.life.sway * N.motion, PASS3_TUNE.life.pulse * N.motion);
+  growable.forEach(applyGrowth);
+}
 
 const AS = 1024;
 // Atlas cells in pixels. DataTexture rows start at v = 0, so no flipping.
@@ -171,8 +202,9 @@ export function foliageMaterial() {
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
         attribute float aTint; attribute float aSway; attribute float aGlow;
-        uniform float uTime; uniform vec4 uWake[${WAKE_N}];
-        varying float vGlow; varying float vWake;`)
+        uniform float uTime, uBio; uniform vec2 uLife; uniform vec4 uWake[${WAKE_N}];
+        varying float vGlow; varying float vWake;
+        varying float vLeaf; varying vec3 vShade;`)
       .replace('#include <color_vertex>', `
         vColor = vec3(1.0) * color;
         #ifdef USE_INSTANCING_COLOR
@@ -181,10 +213,20 @@ export function foliageMaterial() {
         vGlow = aGlow;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 io = vec3(0.0);
+        vec4 wy = vec4(position, 1.0);
         #ifdef USE_INSTANCING
           io = instanceMatrix[3].xyz;
+          wy = instanceMatrix * wy;
         #endif
-        float sw = sin(uTime*1.25 + io.x*0.047 + io.z*0.063 + position.y*0.21 + position.x*0.13) * aSway;
+        // x: this plant's own cast, y: clumps within a crown, z: how high it stands
+        vShade = vec3(fract(sin(dot(io.xz, vec2(12.9898, 78.233))) * 43758.5453) - 0.5,
+          sin(position.x*0.23 + position.y*0.31 + io.x) * sin(position.z*0.27 - position.y*0.17 + io.z),
+          smoothstep(8.0, 130.0, (modelMatrix * wy).y - ${WORLD.waterY.toFixed(1)}) - 0.4);
+        vLeaf = aTint;
+        // a slow gust rolls across the forest, so whole stands lean together
+        float gust = 1.0 + uLife.x * 0.55 * sin(uTime*0.42 - dot(io.xz, vec2(0.0052, 0.0031)));
+        float sw = sin(uTime*1.25 + io.x*0.047 + io.z*0.063 + position.y*0.21 + position.x*0.13) * aSway * gust;
+        vGlow *= 1.0 + uLife.y * 0.3 * min(uBio, 1.0) * sin(uTime*0.8 + dot(io.xz, vec2(0.031, 0.047)) + position.y*0.12);
         transformed.x += sw; transformed.z += sw*0.6;
         float wsum = 0.0;
         for (int i = 0; i < ${WAKE_N}; i++) {
@@ -194,19 +236,29 @@ export function foliageMaterial() {
         vWake = min(wsum, 1.0);`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uNight, uWakeNight; uniform vec3 uFill, uSunDir, uSunCol;
-        varying float vGlow; varying float vWake;`)
+        uniform float uNight, uBio, uWakeNight; uniform vec3 uFill, uSunDir, uSunCol, uTone;
+        varying float vGlow; varying float vWake;
+        varying float vLeaf; varying vec3 vShade;`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n normal = normalize(vNormal);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         {
           vec3 sv = normalize((viewMatrix * vec4(uSunDir, 0.0)).xyz);
           float back = pow(max(dot(normalize(-vViewPosition), sv), 0.0), 3.0);
+          // leaves only: warm on the side the sun finds, cool in the shade, no two plants alike
+          float lit = smoothstep(-0.2, 0.85, dot(normal, sv)) * (1.0 - uNight);
+          vec3 tone = mix(vec3(1.0), mix(vec3(0.82, 0.93, 1.1), vec3(1.24, 1.12, 0.74), lit), uTone.y * (1.0 - uNight*0.7));
+          tone *= 1.0 + uTone.x * (vShade.x * vec3(0.42, 0.08, -0.34) + vShade.y * vec3(0.16, 0.18, 0.07));
+          tone *= 1.0 + uTone.z * vShade.z * 0.3;
+          diffuseColor.rgb *= mix(vec3(1.0), max(tone, 0.0), vLeaf);
           totalEmissiveRadiance += diffuseColor.rgb * (uFill + uSunCol * back * 0.55 * (1.0 - uNight));
-          totalEmissiveRadiance += diffuseColor.rgb * vGlow * (0.35 + uNight * 2.6);
+          totalEmissiveRadiance += diffuseColor.rgb * vGlow * (0.35 + uBio * 2.2);
+          // after dark some clumps keep a soft light of their own, teal or violet
+          float soft = smoothstep(0.12, 0.75, vShade.y + vShade.x * 0.7) * uBio * vLeaf;
+          totalEmissiveRadiance += mix(vec3(0.0, 0.17, 0.2), vec3(0.17, 0.015, 0.3), step(0.2, vShade.x)) * soft * (1.0 - smoothstep(0.07, 0.3, diffuseColor.g));
           totalEmissiveRadiance += vec3(0.12, 0.75, 0.62) * vWake * uWakeNight * 0.3;
         }`);
   };
-  mat.customProgramCacheKey = () => 'foliage';
+  mat.customProgramCacheKey = () => 'foliage3';
   shared = mat;
   return mat;
 }
@@ -220,6 +272,8 @@ export class Geo {
     this.c.push(col[0], col[1], col[2]); this.tint.push(tint); this.sway.push(sway); this.glow.push(glow);
     return this.p.length / 3 - 1;
   }
+  // Cards added after this call are the second layer, drawn only as far as quality allows.
+  layer() { this.from = this.idx.length; }
   // A textured card facing `face`, lit with `light`.
   card({ at, face, light = face, size, sizeY = size, roll = 0, cell = CELL.leaf, col = [1, 1, 1], tint = 1, sway = 0, glow = 0 }) {
     _n.set(face[0], face[1], face[2]).normalize();
@@ -299,8 +353,21 @@ export class Geo {
     g.setAttribute('aTint', new THREE.Float32BufferAttribute(this.tint, 1));
     g.setAttribute('aSway', new THREE.Float32BufferAttribute(this.sway, 1));
     g.setAttribute('aGlow', new THREE.Float32BufferAttribute(this.glow, 1));
+    if (this.from !== undefined) {
+      // shuffle the added cards so a partial draw thins every tree evenly
+      const rng = mulberry32(this.idx.length);
+      for (let i = (this.idx.length - this.from) / 6 - 1; i > 0; i--) {
+        const a = this.from + i * 6, b = this.from + (rng() * (i + 1) | 0) * 6;
+        for (let k = 0; k < 6; k++) { const t = this.idx[a + k]; this.idx[a + k] = this.idx[b + k]; this.idx[b + k] = t; }
+      }
+    }
     g.setIndex(this.idx);
     g.computeBoundingSphere();
+    if (this.from !== undefined) {
+      g.userData = { base: this.from, full: this.idx.length };
+      growable.add(g);
+      applyGrowth(g);
+    }
     return g;
   }
 }

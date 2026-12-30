@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, BIOME_SEEDS, riverX } from '../config.js';
+import { WORLD, SITES, BIOMES, BIOME_SEEDS, riverX, PASS2_TUNE } from '../config.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
 import { TEX } from '../utils/textures.js';
 import { rockify } from './rock.js';
 import { riverDist, clearingAt, karstAt, kinglorHeight, cliffSide, westAt } from './kinglor.js';
-import { applyPlateaus, cascadePools, nearWall } from './plateau.js';
+import { applyPlateaus, cascadePools, nearWall, edgeDist, FACE, TIERS } from './plateau.js';
 
 const n1 = makeNoise2D(WORLD.seed);
 const n2 = makeNoise2D(WORLD.seed + 1);
@@ -225,7 +225,8 @@ const C = {
   riverGrass: new THREE.Color(0x1f8a58), moss: new THREE.Color(0x3a8a3c),
   meadow: new THREE.Color(0x86b84a),
   soil: new THREE.Color(0x84461f), soilDark: new THREE.Color(0x43200f), soilRim: new THREE.Color(0xa8825a),
-  karst: new THREE.Color(0xa89a78), bank: new THREE.Color(0xa8a07c)
+  karst: new THREE.Color(0xa89a78), bank: new THREE.Color(0xa8a07c),
+  scree: new THREE.Color(0x6e6352), turf: new THREE.Color(0x4f9a34), rubble: new THREE.Color(0x8d8a7c), damp: new THREE.Color(0x1f4a2e)
 };
 const GA = BIOMES.map(b => new THREE.Color(b.ga));
 const GB = BIOMES.map(b => new THREE.Color(b.gb));
@@ -257,10 +258,12 @@ export function biomeColor(h, slope, x, z, out) {
       out.lerp(tmpB, smoothstep(0.18, 0.55, cover) * 0.85);
     }
   }
-  if (h < WORLD.waterY - 3) out.lerp(C.deep, 0.82);
-  else if (h < WORLD.waterY) out.lerp(C.shallow, smoothstep(WORLD.waterY, WORLD.waterY - 3, h) * 0.65);
-  else if (h < WORLD.waterY + 1.2) out.lerp(C.silt, smoothstep(WORLD.waterY + 1.2, WORLD.waterY, h) * 0.85);
-  else if (h < WORLD.waterY + 3.4) out.lerp(C.beach, smoothstep(WORLD.waterY + 3.4, WORLD.waterY + 1.2, h) * 0.7);
+  // the water's edge wanders: silt spits here, beach there
+  const e = h < WORLD.waterY ? h : Math.max(WORLD.waterY, h + fbm(n1, x * 0.021 + 7, z * 0.021, 2) * 3.2 * PASS2_TUNE.ground.shore);
+  if (e < WORLD.waterY - 3) out.lerp(C.deep, 0.82);
+  else if (e < WORLD.waterY) out.lerp(C.shallow, smoothstep(WORLD.waterY, WORLD.waterY - 3, e) * 0.65);
+  else if (e < WORLD.waterY + 1.2) out.lerp(C.silt, smoothstep(WORLD.waterY + 1.2, WORLD.waterY, e) * 0.85);
+  else if (e < WORLD.waterY + 3.4) out.lerp(C.beach, smoothstep(WORLD.waterY + 3.4, WORLD.waterY + 1.2, e) * 0.7);
 
   if (slope > 0.8 || nearWall(x, z, -14)) {
     tmpA.lerpColors(RK[w.a], RK[w.b], 1 - w.t);
@@ -276,11 +279,22 @@ export function biomeColor(h, slope, x, z, out) {
   if (south) {
     const k = karstAt(x, z);
     if (k > 0 && h > WORLD.waterY + 2) out.lerp(C.karst, k * smoothstep(0.35, 0.75, micro) * 0.7);
+    // broken stone strewn round the edges of the karst
+    if (k > 0 && k < 0.7 && h > WORLD.waterY + 2) out.lerp(C.rubble, smoothstep(0.02, 0.2, k) * smoothstep(0.55, 0.8, macro + micro * 0.3 - 0.1) * 0.6 * PASS2_TUNE.ground.scree);
+    if (h > WORLD.waterY + 1) for (let l = 0; l < TIERS; l++) {
+      const d = edgeDist(x, z, l);
+      // rubble banked against the foot of a tableland, bright turf along its lip
+      if (d > -FACE - 75 && d < -FACE + 6) out.lerp(C.scree, smoothstep(-FACE - 75, -FACE - 14, d) * (0.3 + 0.5 * micro) * PASS2_TUNE.ground.scree);
+      else if (d > -12 && d < 55) out.lerp(C.turf, smoothstep(55, 8, d) * smoothstep(0.3, 0.7, micro) * 0.5 * PASS2_TUNE.ground.moss);
+    }
+    // damp hollows just off the water
+    if (h > WORLD.waterY + 3 && h < WORLD.waterY + 24) out.lerp(C.damp, smoothstep(WORLD.waterY + 24, WORLD.waterY + 5, h) * smoothstep(0.45, 0.7, 1 - macro) * 0.55 * PASS2_TUNE.ground.moss);
     if (h > WORLD.waterY && h < WORLD.waterY + 6) out.lerp(C.bank, smoothstep(70, 8, riverDist(x, z)) * 0.55);
     const c = clearingAt(x, z);
     if (c > 0 && h > WORLD.waterY) {
       tmpB.lerpColors(C.soilDark, C.soil, smoothstep(0.2, 0.8, micro));
       tmpB.lerp(C.soilRim, smoothstep(0.75, 0.2, c) * 0.8);
+      tmpB.lerp(C.rubble, smoothstep(0.3, 0.08, c) * smoothstep(0.6, 0.85, micro) * 0.4 * PASS2_TUNE.ground.scree);
       out.lerp(tmpB, smoothstep(0.02, 0.35, c));
     }
   }

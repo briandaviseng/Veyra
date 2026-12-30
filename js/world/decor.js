@@ -1,9 +1,9 @@
 // Valley mist and god rays. Hanging moss now lives in the tiled flora field.
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, PASS2_TUNE, PASS3_TUNE } from '../config.js';
 import { heightAt, groveAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
-import { mulberry32, randRange, TAU, lerp } from '../utils/math.js';
+import { mulberry32, randRange, TAU, lerp, clamp, smoothstep } from '../utils/math.js';
 
 export function buildDecor(scene) {
   const rng = mulberry32(9001);
@@ -18,11 +18,10 @@ export function buildDecor(scene) {
   const mistMat = new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xcfe8e2, transparent: true, opacity: 0.14, depthWrite: false });
   for (let i = 0; i < 46; i++) {
     const sp = new THREE.Sprite(mistMat.clone());
-    const s = 300 + rng() * 420;
-    sp.scale.set(s, s * 0.24, 1);
+    const s = 300 + rng() * 420, high = i % 3 === 0;          // every third one is a thin upper wisp
     sp.material.rotation = (rng() - 0.5) * 0.08;
     group.add(sp);
-    mists.push({ sp, x: rng() * SPAN, z: rng() * SPAN, lift: 6 + rng() * 26, y0: 0, ph: rng() * TAU, on: true });
+    mists.push({ sp, s: high ? s * 0.62 : s, high, x: rng() * SPAN, z: rng() * SPAN, lift: high ? 30 + rng() * 34 : 5 + rng() * 18, y0: 0, valley: 0, ph: rng() * TAU, on: true });
   }
 
   const rays = [];
@@ -42,21 +41,23 @@ export function buildDecor(scene) {
     const m = new THREE.Mesh(rayGeo, rayMat.clone());
     m.rotation.set(0, rng() * TAU, (rng() - 0.5) * 0.4);
     group.add(m);
-    rays.push({ m, x: rng() * SPAN, z: rng() * SPAN, ok: false, on: true });
+    rays.push({ m, x: rng() * SPAN, z: rng() * SPAN, ok: false, on: true, wide: 0.45 + rng() * 1.2, long: 0.8 + rng() * 0.7, base: 0 });
   }
 
   // Cloud puffs hanging among the peaks, to fly past and through.
   const puffs = [];
-  const puffMat = new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xf4f8fb, transparent: true, opacity: 0.6, depthWrite: false });
+  // three shades, so a bank reads as a lit top over a greyer belly
+  const puffMats = [0.82, 0.93, 1.04].map(shade => Object.assign(new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xf4f8fb, transparent: true, opacity: 0.6, depthWrite: false }), { userData: { shade } }));
   const PSPAN = 9000;
   for (let c = 0; c < 26; c++) {
     const cx = rng() * PSPAN, cz = rng() * PSPAN, cy = 430 + rng() * 330;
     for (let i = 0; i < 5; i++) {
-      const sp = new THREE.Sprite(puffMat);
+      const dy = rng() - 0.5;
+      const sp = new THREE.Sprite(puffMats[dy < -0.17 ? 0 : dy < 0.17 ? 1 : 2]);
       const s = 220 + rng() * 300;
       sp.scale.set(s, s * (0.34 + rng() * 0.14), 1);
       group.add(sp);
-      puffs.push({ sp, x: cx + (rng() - 0.5) * 520, y: cy + (rng() - 0.5) * 70, z: cz + (rng() - 0.5) * 340 });
+      puffs.push({ sp, x: cx + (rng() - 0.5) * 520, y: cy + dy * 70, z: cz + (rng() - 0.5) * 340 });
     }
   }
   const pwrap = (v, c) => c + ((((v - c + PSPAN / 2) % PSPAN) + PSPAN) % PSPAN) - PSPAN / 2;
@@ -65,39 +66,84 @@ export function buildDecor(scene) {
     o.x = x; o.z = z;
     const h = heightAt(x, z);
     if (o.sp) {
-      o.sp.visible = o.on && h < 220;
-      o.y0 = Math.max(h, WORLD.waterY) + o.lift;
+      o.sp.visible = o.on && h < 160;
+      // banks lie thick and wide in the river bottoms, thin on dry ground
+      o.valley = clamp((WORLD.waterY + 24 - h) / 22, 0, 1);
+      const s = o.s * (0.75 + 0.55 * o.valley);
+      o.w = s; o.t = s * (o.high ? 0.13 : 0.22);
+      o.sp.scale.set(o.w, o.t, 1);
+      o.y0 = Math.max(h, WORLD.waterY) + o.lift * (1 - 0.4 * o.valley);
       o.sp.position.set(x, o.y0, z);
     } else {
       o.ok = h > WORLD.waterY && h < 200 && groveAt(x, z) > 0.3;
       o.m.visible = o.on && o.ok;
-      o.m.position.set(x, h + 110, z);
+      o.base = h;
     }
   }
   [...mists, ...rays].forEach(o => settle(o, wrap(o.x, 0), wrap(o.z, -1760)));
 
-  let elapsed = 0;
+  const M = PASS2_TUNE.mist, A = PASS3_TUNE.air, L = PASS3_TUNE.life;
+  let tierMist = 1, drift = 1, elapsed = 0;
+  const white = new THREE.Color(0xffffff), haze = new THREE.Color(), warm = new THREE.Color(), gold = new THREE.Color(0xffe2a8), glow = new THREE.Color();
+  const axis = new THREE.Vector3(), right = new THREE.Vector3(), facing = new THREE.Vector3(), basis = new THREE.Matrix4();
   return {
     group,
-    setDensity(f) {
+    setDensity(f, q) {
+      tierMist = (PASS2_TUNE.tier[q] || PASS2_TUNE.tier.high).mist;
+      drift = L.drift * (PASS3_TUNE.tier[q] || PASS3_TUNE.tier.high).motion;
       mists.forEach((m, i) => { m.on = i < Math.round(mists.length * Math.max(0.45, f)); settle(m, m.x, m.z); });
       rays.forEach((r, i) => { r.on = i < Math.round(rays.length * Math.max(0.4, f)); settle(r, r.x, r.z); });
+      puffs.forEach((p, i) => { p.sp.visible = i < Math.round(puffs.length * Math.min(1, tierMist)); });
     },
-    update(dt, night, pos) {
+    update(dt, night, pos, atmos) {
       elapsed += dt;
       for (const p of puffs) p.sp.position.set(pwrap(p.x + elapsed * 3.2, pos.x), p.y, pwrap(p.z + elapsed * 1.1, pos.z));
-      puffMat.color.setRGB(1 - night * 0.82, 1 - night * 0.8, 1 - night * 0.72);
+      // lit tops take the sun's colour and bellies the air's, so banks have a shape at dawn and dusk
+      glow.copy(atmos.sunCol);
+      for (const m of puffMats) {
+        const k = Math.max(0, 0.93 + (m.userData.shade - 0.93) * 1.4 * A.contrast);
+        const top = clamp((m.userData.shade - 0.82) / 0.22, 0, 1);
+        m.color.setRGB(k, k, k).lerp(haze.copy(atmos.fogColor), Math.min(1, (1 - top) * 0.3 * A.contrast));
+        m.color.lerp(glow, Math.min(1, top * 0.4 * A.contrast * (1 - night)));
+        m.color.r *= 1 - night * 0.82; m.color.g *= 1 - night * 0.8; m.color.b *= 1 - night * 0.72;
+        m.opacity = Math.min(1, 0.6 * M.puffs);
+      }
       for (const o of [...mists, ...rays]) {
         const x = wrap(o.x, pos.x), z = wrap(o.z, pos.z);
         if (Math.abs(x - o.x) > 1 || Math.abs(z - o.z) > 1) settle(o, x, z);
       }
+      // the banks take the colour of the air, warmed by a low sun
+      haze.copy(atmos.fogColor).lerp(white, 0.42).lerp(atmos.sunCol, 0.18 * (1 - night));
       for (const m of mists) {
         m.sp.position.x = m.x + Math.sin(elapsed * 0.05 + m.ph) * 45;
+        m.sp.position.z = m.z + Math.sin(elapsed * 0.037 + m.ph * 1.7) * 28 * drift;
         m.sp.position.y = m.y0 + Math.sin(elapsed * 0.11 + m.ph) * 1.6;
-        m.sp.material.opacity = lerp(0.14, 0.2, night) * (0.8 + 0.2 * Math.sin(elapsed * 0.2 + m.ph));
+        // thin out close by, so flying through one never shows a hard card
+        const near = smoothstep(90, 340, Math.hypot(m.sp.position.x - pos.x, m.sp.position.y - pos.y, m.sp.position.z - pos.z));
+        m.sp.material.color.copy(haze);
+        const swell = Math.sin(elapsed * 0.09 + m.ph * 2.3) * 0.05 * drift;
+        m.sp.scale.set(m.w * (1 + swell), m.t * (1 - swell), 1);
+        m.sp.material.opacity = Math.min(0.45, lerp(1, 1.35, night) * (0.055 + 0.125 * m.valley) * (m.high ? 0.75 : 1) * near * M.banks * tierMist * (0.8 + 0.2 * Math.sin(elapsed * 0.2 + m.ph)));
       }
-      const rayA = (1 - night) * 0.11;
-      for (const r of rays) r.m.material.opacity = rayA * (0.6 + 0.4 * Math.sin(elapsed * 0.3 + r.x));
+      // shafts lie along the sun's own direction and turn to face the rider
+      axis.copy(atmos.lightDir); axis.y = Math.max(axis.y, 0.42); axis.normalize();
+      warm.copy(atmos.sunCol).lerp(gold, 0.5);
+      const rayA = (1 - night) * 0.105 * (1 + (1 - axis.y) * 0.9 * A.contrast) * M.rays * A.rays * tierMist;
+      for (const r of rays) {
+        if (!r.m.visible) continue;
+        r.m.position.set(r.x, r.base + 30, r.z).addScaledVector(axis, 115 * r.long);
+        facing.subVectors(pos, r.m.position);
+        const reach = 130 * r.long, along = clamp(facing.dot(axis), -reach, reach);
+        const d = Math.hypot(facing.x - axis.x * along, facing.y - axis.y * along, facing.z - axis.z * along);
+        right.crossVectors(axis, facing).normalize();
+        facing.crossVectors(right, axis);
+        r.m.quaternion.setFromRotationMatrix(basis.makeBasis(right, axis, facing));
+        // the shaft breathes and flickers as leaves move across it
+        r.m.scale.set(r.wide * (1 + 0.13 * drift * Math.sin(elapsed * 0.23 + r.z)), r.long, 1);
+        const shimmer = 0.62 + 0.28 * Math.sin(elapsed * 0.3 + r.x) + 0.12 * drift * Math.sin(elapsed * 1.6 + r.z) * Math.sin(elapsed * 0.7 + r.x);
+        r.m.material.color.copy(warm);
+        r.m.material.opacity = rayA * smoothstep(45, 210, d) * smoothstep(2400, 1100, d) * shimmer;
+      }
     }
   };
 }

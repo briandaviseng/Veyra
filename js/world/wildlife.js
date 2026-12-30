@@ -2,7 +2,8 @@
 // sailbacks and titanbacks in the clearings, stilt-waders in the shallows,
 // bright skimmer flocks, gliding mantles and wild four-wings overhead.
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, PASS3_TUNE } from '../config.js';
+import { bio } from './foliage.js';
 import { heightAt, groveAt, biomeAt, slopeAt } from './terrain.js';
 import { mulberry32, randRange, TAU, clamp } from '../utils/math.js';
 import { Sound } from '../audio.js';
@@ -345,7 +346,7 @@ export function buildWildlife(scene, islands) {
     stats() { return Object.fromEntries(Object.entries(pools).map(([k, v]) => [k, v.n])); },
     update(dt, playerPos, night) {
       elapsed += dt;
-      beastU.uNight.value = night;
+      beastU.uNight.value = bio() * PASS3_TUNE.night.foliage;
       speed = dt > 0 ? lastPos.distanceTo(playerPos) / dt : 0;
       lastPos.copy(playerPos);
       soundCd = Math.max(0, soundCd - dt);

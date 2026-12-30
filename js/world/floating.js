@@ -1,12 +1,14 @@
 // Floating chains. Colliders trace the real silhouette: a landable plateau
 // disc plus the tapered spike — no enclosing sphere, no invisible dome.
 import * as THREE from 'three';
-import { ISLAND_CHAINS } from '../config.js';
+import { ISLAND_CHAINS, PASS3_TUNE } from '../config.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
-import { foliageMaterial } from './foliage.js';
+import { foliageMaterial, bio } from './foliage.js';
+import { AIR } from './haze.js';
+import { FALL, FALL_GLSL, sprayMat } from './water.js';
 import { curtainGeo, gardenGeo, topTreeGeo } from './crags.js';
 import { rockify } from './rock.js';
 
@@ -19,12 +21,40 @@ export async function buildIslands(scene, yieldFrame) {
   scene.add(group);
   const islands = [];
   const colliders = [];
-  const fallUniforms = [];
+  const fallTime = { value: 0 };
+  const spray = sprayMat(0.35);
+  const fallMat = new THREE.ShaderMaterial({
+    uniforms: { uTime: fallTime, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, ...FALL, ...AIR },
+    fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv;
+      #include <fog_pars_vertex>
+      void main(){
+        vUv = uv;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
+    fragmentShader: `
+      uniform float uTime; varying vec2 vUv;
+      #include <fog_pars_fragment>
+      ${FALL_GLSL}
+      void main(){
+        float a = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.9, vUv.y) * smoothstep(0.0, 0.28, vUv.x) * smoothstep(1.0, 0.72, vUv.x);
+        float streaks = 0.55 + 0.45*sin(vUv.x*46.0 + sin(vUv.y*14.0 + uTime*4.0)*2.0);
+        float flow = fract(vUv.y*3.0 + uTime*0.9);
+        float foam = clamp(smoothstep(0.3, 0.0, abs(flow - 0.5)) * 0.6 + (1.0 - vUv.y)*0.7, 0.0, 1.0);
+        vec3 col = mix(vec3(0.3, 0.6, 0.62), vec3(0.9, 0.96, 0.97), foam);
+        gl_FragColor = vec4(fallLit(col, foam), min(1.0, a*streaks*0.8*uFallTune.x));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
+      }`
+  });
   const linkRocks = [];
   const roots = [];
 
   const barkMat = new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 });
-  const vineMat = new THREE.MeshStandardMaterial({ color: 0x19c8b4, emissive: 0x19c8b4, emissiveIntensity: 0.4, roughness: 0.7 });
+  const vineMat = new THREE.MeshStandardMaterial({ color: 0x128c7e, emissive: 0x0e8f82, emissiveIntensity: 0.1, roughness: 0.7 });
   const tipMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(0.6, 2.2, 2.2) });
   const rockMat = rockify(new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true }), { all: true });
   const leafMat = foliageMaterial();
@@ -126,29 +156,12 @@ export async function buildIslands(scene, yieldFrame) {
       const nFall = s.r > 150 ? 2 : 1;
       for (let f = 0; f < nFall; f++) {
         const fallH = s.y - 40;
-        const fu = { uTime: { value: 0 } };
-        fallUniforms.push(fu);
-        const fall = new THREE.Mesh(
-          new THREE.PlaneGeometry(20, fallH, 1, 10),
-          new THREE.ShaderMaterial({
-            uniforms: fu, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-            vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-            fragmentShader: `
-              uniform float uTime; varying vec2 vUv;
-              void main(){
-                float a = smoothstep(0.0, 0.32, vUv.y) * smoothstep(1.0, 0.9, vUv.y);
-                float streaks = 0.55 + 0.45*sin(vUv.x*46.0 + sin(vUv.y*14.0 + uTime*4.0)*2.0);
-                float flow = fract(vUv.y*3.0 + uTime*0.9);
-                float bright = 0.7 + 0.5*smoothstep(0.3, 0.0, abs(flow - 0.5));
-                gl_FragColor = vec4(vec3(0.78, 0.93, 1.0)*bright, a*streaks*0.55);
-              }`
-          })
-        );
+        const fall = new THREE.Mesh(new THREE.PlaneGeometry(20, fallH, 1, 10), fallMat);
         const fa = rng() * TAU;
         fall.position.set(Math.cos(fa) * s.r * 0.7, topY - fallH / 2 - 2, Math.sin(fa) * s.r * 0.7);
         fall.rotation.y = fa + Math.PI / 2;
         g.add(fall);
-        const mist = new THREE.Sprite(new THREE.SpriteMaterial({ map: TEX.smoke, color: 0xbfefff, transparent: true, opacity: 0.35, depthWrite: false }));
+        const mist = new THREE.Sprite(spray);
         mist.position.set(fall.position.x, topY - fallH + 10, fall.position.z);
         mist.scale.set(70, 40, 1);
         g.add(mist);
@@ -216,8 +229,11 @@ export async function buildIslands(scene, yieldFrame) {
   return {
     group, colliders, list: islands,
     update(t, dt, night) {
-      for (const u of fallUniforms) u.uTime.value = t;
-      vineMat.emissiveIntensity = 0.3 + night * 1.4;
+      fallTime.value = t;
+      // lianas and their beads wake with the rest of the night glow
+      const glow = bio() * PASS3_TUNE.night.vines;
+      vineMat.emissiveIntensity = 0.1 + glow * 0.55;
+      tipMat.color.setRGB(0.6, 2.2, 2.2).multiplyScalar(0.45 + glow * 0.5);
       for (const isl of islands) {
         isl.g.position.y = isl.baseY + Math.sin(t * 0.12 + isl.phase) * 5;
         isl.g.rotation.y += dt * 0.002;

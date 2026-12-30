@@ -1,11 +1,12 @@
 // Draws the tablelands: blocky layered rock faces hung with growth, and the
 // broad falls that pour off them and off the great northern cliff.
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, PASS2_TUNE } from '../config.js';
 import { heightAt } from './terrain.js';
 import { boundaryZ } from './kinglor.js';
 import { FACE, TIERS, edgeDist, topAt, falls, CASCADES } from './plateau.js';
 import { AIR, AIR_GLSL } from './haze.js';
+import { FALL, FALL_GLSL, sprayMat } from './water.js';
 import { rockify } from './rock.js';
 import { foliageMaterial } from './foliage.js';
 import { curtainGeo, gardenGeo, topTreeGeo } from './crags.js';
@@ -89,12 +90,12 @@ export function buildCliffs(scene) {
   const noise = makeNoise2D(3141);
   const group = new THREE.Group();
   scene.add(group);
-  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, side: THREE.DoubleSide }), { all: true, tint: [1.6, 1.42, 1.14] });
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, flatShading: true, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.6, 1.42, 1.14] });
 
   const regions = new Map();
   const region = (x, z) => {
     const k = Math.floor(x / REGION) + ',' + Math.floor(z / REGION);
-    if (!regions.has(k)) regions.set(k, { cx: (Math.floor(x / REGION) + 0.5) * REGION, cz: (Math.floor(z / REGION) + 0.5) * REGION, pos: [], idx: [], curtain: [], curtain2: [], garden: [], tree: [], meshes: [] });
+    if (!regions.has(k)) regions.set(k, { cx: (Math.floor(x / REGION) + 0.5) * REGION, cz: (Math.floor(z / REGION) + 0.5) * REGION, pos: [], col: [], idx: [], curtain: [], curtain2: [], garden: [], tree: [], meshes: [] });
     return regions.get(k);
   };
   const greens = [0x5fe08c, 0x3fd0a8, 0x86ec6a, 0x45c0b8, 0x6ad87a, 0xa8e860];
@@ -128,8 +129,14 @@ export function buildCliffs(scene) {
         const c = cols[i % n], R = region(cols[Math.floor(Math.min(i, n - 1) / 32) * 32].x, cols[Math.floor(Math.min(i, n - 1) / 32) * 32].z);
         at.push(R);
       }
+      // tone baked per vertex: recesses and the undersides of ledges darken, blocks differ
+      const shade = (R, occ, bed) => {
+        const warm = hash(bed, 11) - 0.5;
+        R.col.push(occ * (1 + warm * 0.16), occ, occ * (1 - warm * 0.2));
+      };
       const column = (R, i) => {
         const c = cols[i % n], base = R.pos.length / 3;
+        let above = null;
         for (let j = 0; j <= rows; j++) {
           const t = j / rows;
           const y = lerp(c.top + 1.4, c.foot - 14, t);
@@ -142,12 +149,18 @@ export function buildCliffs(scene) {
           if (j === 0) p = Math.max(p, 2) + 3;
           if (c.fall) p = Math.min(p * 0.25, 3);
           R.pos.push(c.x + c.nx * p, y, c.z + c.nz * p);
+          const depth = clamp((p - pillar * 20 - t * t * t * 24) * 0.022, -0.26, 0.16);   // recessed or proud
+          const under = above === null ? 0 : clamp((above - p) * 0.028, 0, 0.34);          // tucked beneath the bed above
+          const occ = clamp(0.98 + depth - under + (hash(bed, block + 5) - 0.5) * 0.2 - smoothstep(0.78, 1, t) * 0.2, 0.5, 1.22);
+          shade(R, lerp(1, occ, PASS2_TUNE.rock.crevice), bed);
+          above = p;
         }
         // turf rolled over the lip and back onto the flat
         const lip = R.pos[base * 3 + 1];
         const x1 = c.x - c.nx * 17, z1 = c.z - c.nz * 17, x2 = c.x - c.nx * (FACE + 24), z2 = c.z - c.nz * (FACE + 24);
         R.pos.push(x1, c.fall ? lip - 1 : lip + 0.6, z1);
         R.pos.push(x2, c.fall ? c.fall.top - 9 : heightAt(x2, z2) - 1.5, z2);
+        R.col.push(0.82, 1.04, 0.72, 0.78, 1.0, 0.68);
         return base;
       };
       for (let i = 0; i < n; i++) {
@@ -183,6 +196,7 @@ export function buildCliffs(scene) {
     if (R.idx.length) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.Float32BufferAttribute(R.pos, 3));
+      g.setAttribute('color', new THREE.Float32BufferAttribute(R.col, 3));
       g.setIndex(R.idx);
       g.computeVertexNormals();
       g.computeBoundingSphere();
@@ -190,7 +204,7 @@ export function buildCliffs(scene) {
       m.receiveShadow = true;
       group.add(m);
     }
-    R.pos = R.idx = null;
+    R.pos = R.col = R.idx = null;
     for (const kind in geos) {
       const list = R[kind];
       if (!list.length) continue;
@@ -210,24 +224,26 @@ export function buildCliffs(scene) {
   }
 
   // ---------- falling and running water ----------
-  const uTime = { value: 0 }, uNight = { value: 0 };
+  const uTime = { value: 0 };
   // uv.x runs across (0..1), uv.y is metres travelled; aW is the width in metres
   const waterMat = (kind) => new THREE.ShaderMaterial({
-    uniforms: { uTime, uNight, uKind: { value: kind }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, ...AIR },
+    uniforms: { uTime, uKind: { value: kind }, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, ...FALL, ...AIR },
     fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
     vertexShader: `
       attribute float aW, aDrop;
-      varying vec2 vUv; varying float vW, vDrop;
+      varying vec2 vUv; varying float vW, vDrop, vY;
       #include <fog_pars_vertex>
       void main(){
         vUv = uv; vW = aW; vDrop = aDrop;
+        vY = position.y;
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mvPosition;
         #include <fog_vertex>
       }`,
     fragmentShader: `
-      uniform float uTime, uNight, uKind;
-      varying vec2 vUv; varying float vW, vDrop;
+      uniform float uTime, uKind;
+      ${FALL_GLSL}
+      varying vec2 vUv; varying float vW, vDrop, vY;
       #include <fog_pars_fragment>
       float h2(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
@@ -242,7 +258,16 @@ export function buildCliffs(scene) {
         float edge = smoothstep(0.0, 0.2, vUv.x + ragged) * smoothstep(1.0, 0.8, vUv.x + ragged);
         float foam = smoothstep(0.35, 0.8, a * 0.55 + b * 0.45);
         vec3 col; float alpha;
-        if (uKind > 0.5) {
+        if (vDrop > 1.001) {
+          // foam spreading out over the pool where the water lands
+          float r = clamp((vDrop - 1.002) / 0.998, 0.0, 1.0);
+          float run = r * 94.0 - 24.0, k = clamp(run / 70.0, 0.0, 1.0);
+          float churn = vn(vec2(x / 11.0, r * 7.0 - uTime * 0.9)) * 0.6 + vn(vec2(x / 4.0 + 3.0, r * 18.0 - uTime * 1.7)) * 0.4;
+          float lace = smoothstep(0.35 + k * 0.3, 0.8 + k * 0.2, churn + (1.0 - k) * 0.35);
+          col = mix(vec3(0.3, 0.58, 0.58), vec3(0.9, 0.96, 0.97), lace);
+          alpha = edge * smoothstep(-24.0, 4.0, run) * (1.0 - smoothstep(4.0, 70.0, run)) * (0.35 + 0.65 * lace) * uFallTune.z;
+          foam = lace;
+        } else if (uKind > 0.5) {
           col = mix(vec3(0.05, 0.27, 0.27), vec3(0.6, 0.8, 0.78), foam * 0.5);
           alpha = 0.9 * edge;
         } else {
@@ -252,9 +277,9 @@ export function buildCliffs(scene) {
           alpha = edge * mix(0.95, 0.5 + 0.5 * strands, smoothstep(0.02, 0.4, vDrop));
           alpha *= mix(1.0, 0.8 + 0.2 * a, vDrop);
         }
-        col *= 1.0 - uNight * 0.68;
-        col += vec3(0.02, 0.12, 0.16) * uNight * foam;
-        gl_FragColor = vec4(col, alpha);
+        // the sheet breaks up into the pool instead of stopping on a hard line
+        if (uKind < 0.5 && vDrop <= 1.001) alpha *= smoothstep(${(WORLD.waterY - 1).toFixed(1)}, ${(WORLD.waterY + 11).toFixed(1)}, vY);
+        gl_FragColor = vec4(fallLit(col, foam), min(1.0, alpha * uFallTune.x));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
         #include <fog_fragment>
@@ -283,7 +308,18 @@ export function buildCliffs(scene) {
     return m;
   };
 
-  const mistMat = new THREE.SpriteMaterial({ map: TEX.smoke, color: 0xe6f8ff, transparent: true, opacity: 0.34, depthWrite: false });
+  // Foam rows where a fall lands: they start just behind the foot, so the sheet
+  // melts into them, and run out over the pool. Nothing shows on high ground.
+  const landing = (column, x, z, nx, nz, sx, sz, u, metres, width, ground) => {
+    const dry = ground > WORLD.waterY + 4;
+    for (const run of [-24, -4, 16, 42, 70]) {
+      const out = Math.max(0, run) / 70, spread = 0.22 * out;
+      const px = x + nx * run + sx * spread, pz = z + nz * run + sz * spread;
+      column.push([px, Math.max(heightAt(px, pz), WORLD.waterY) + 0.5, pz, u, metres + run, width, dry ? 1.002 : 1.002 + (run + 24) / 94 * 0.998]);
+    }
+  };
+
+  const mistMat = sprayMat(0.34);
   const mists = [];
   const mist = (x, y, z, w) => {
     for (let i = 0; i < 4; i++) {
@@ -323,6 +359,7 @@ export function buildCliffs(scene) {
         const out = 8 + 34 * Math.sqrt(t);
         column.push([p.x + f.nx * out, lipY - 2 - (fall - 2) * t, p.z + f.nz * out, u, t * fall, f.width, t]);
       }
+      landing(column, p.x + f.nx * 42, p.z + f.nz * 42, f.nx, f.nz, tx * (u - 0.5) * f.width, tz * (u - 0.5) * f.width, u, fall, f.width, p.ground);
       grid.push(column);
     }
     sheet(grid, fallMat);
@@ -365,6 +402,7 @@ export function buildCliffs(scene) {
         z = Math.min(z, front(y) - 10 - 30 * Math.sqrt(t));
         column.push([x, y + 3 * (1 - t), z, u, t * lip, c.width, t]);
       }
+      landing(column, x, z, 0, -1, (u - 0.5) * c.width, 0, u, lip, c.width, Math.max(heightAt(x, z - 20), WORLD.waterY));
       grid.push(column);
       // the river arriving at the brink
       const brink = front(lip), stream = [];
@@ -385,12 +423,11 @@ export function buildCliffs(scene) {
     group, faceMetres,
     setDensity(f) {
       see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2));
-      const share = Math.max(0.45, Math.min(1, f + 0.2));
+      const share = Math.min(1, Math.max(0.45, f + 0.2) * PASS2_TUNE.foliage.density);
       for (const R of regions.values()) for (const m of R.meshes) m.count = Math.round(m.userData.all * share);
     },
     update(t, pos, night) {
-      uTime.value = t; uNight.value = night;
-      mistMat.opacity = 0.34 * (1 - night * 0.6);
+      uTime.value = t;
       for (const m of mists) {
         const k = Math.sin(t * 0.55 + m.ph);
         m.sp.scale.set(m.s * (1 + k * 0.08), m.s * 0.6 * (1 + k * 0.12), 1);

@@ -1,6 +1,6 @@
 // Rock stacks, mossy natural arches, moss curtains, lianas and waterfalls.
 import * as THREE from 'three';
-import { WORLD, SITES, SPAWN, riverX } from '../config.js';
+import { WORLD, SITES, SPAWN, riverX, PASS2_TUNE } from '../config.js';
 import { KARST, RIDGES, RIVER_SPANS, RING_PATH, mapPoint, riverDist, clearingAt, cliffSide, boundaryZ } from './kinglor.js';
 import { heightAt } from './terrain.js';
 import { nearWall, inFall, edgeDist, GREAT_TREES } from './plateau.js';
@@ -8,7 +8,9 @@ import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, shuffle, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
-import { Geo, crown, strand, foliageMaterial } from './foliage.js';
+import { Geo, FOL, crown, strand, foliageMaterial } from './foliage.js';
+import { AIR } from './haze.js';
+import { FALL, FALL_GLSL, sprayMat } from './water.js';
 import { rockify } from './rock.js';
 
 const R_TOP = 0.72, R_BASE = 1.2, CURVE = 1.7;
@@ -35,7 +37,8 @@ const shape = (t) => profile(t) * domeK(t);
 // so the normals run smoothly right round it.
 function stackGeo(seed, COLS = 22, ROWS = 24) {
   const noise = makeNoise2D(seed);
-  const pos = [], idx = [];
+  const pos = [], idx = [], col = [];
+  const tone = (v) => { const o = 1 + (v - 1) * PASS2_TUNE.rock.crevice; col.push(o, o, o); };
   for (let j = 0; j <= ROWS; j++) {
     const t = j / ROWS;
     const dome = domeK(t);
@@ -46,6 +49,8 @@ function stackGeo(seed, COLS = 22, ROWS = 24) {
       const ledge = Math.sin(t * 31 + lump * 5) * 0.035;
       const k = profile(t) * dome * (1 + lump * 0.46 + flute * 0.2 + ledge);
       pos.push(c * k, t + lump * 0.035 * (t > 0.05 ? 1 : 0), sn * k);
+      // flutes and hollows sit in shade, each ledge throws a line beneath it
+      tone(Math.max(0.55, Math.min(1.18, 1 + flute * 0.85 + lump * 0.35 + Math.min(0, ledge) * 4.5 - Math.max(0, 0.18 - t) * 0.9)));
     }
   }
   for (let j = 0; j < ROWS; j++) for (let i = 0; i < COLS; i++) {
@@ -54,9 +59,11 @@ function stackGeo(seed, COLS = 22, ROWS = 24) {
   }
   const top = pos.length / 3;
   pos.push(0, 1.015, 0);
+  tone(1);
   for (let i = 0; i < COLS; i++) idx.push(ROWS * COLS + i, top, ROWS * COLS + (i + 1) % COLS);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
   g.setIndex(idx);
   g.computeVertexNormals();
   g.computeBoundingSphere();
@@ -211,8 +218,8 @@ export function buildCrags(scene, flora) {
   }
 
   // ---------- the stone, batched per region with a plainer shape far off ----------
-  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), { all: true });
-  const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95 }), { all: true, tint: [1.45, 1.32, 1.06] });
+  const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true });
+  const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true, tint: [1.45, 1.32, 1.06] });
   const nearG = [stackGeo(40), stackGeo(41)], farG = [stackGeo(40, 9, 9), stackGeo(41, 9, 9)];
   const spireNear = [stackGeo(52, 34, 48), stackGeo(57, 34, 48)], spireFar = [stackGeo(52, 14, 16), stackGeo(57, 14, 16)];
   const ROCK = 2100;
@@ -337,7 +344,7 @@ export function buildCrags(scene, flora) {
     const ya = Math.max(heightAt(g.x - g.dx, g.z - g.dz), WORLD.waterY - 3), yb = Math.max(heightAt(g.x + g.dx, g.z + g.dz), WORLD.waterY - 3);
     arches.push({ ...g, ya, yb, rise: g.span * g.k, seed: arches.length });
   }
-  const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide }), { all: true, tint: [1.75, 1.6, 1.3] });
+  const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.75, 1.6, 1.3] });
   const archParts = new Map();
   for (const a of arches) {
     const SEG = a.great ? 72 : 34, RAD = a.great ? 16 : 9, an = makeNoise2D(900 + a.seed);
@@ -349,7 +356,7 @@ export function buildCrags(scene, flora) {
     const radius = (t) => a.thick * (1 + Math.pow(Math.abs(t - 0.5) * 2, 2.2) * 1.1);
     const q = new THREE.Vector3(), q2 = new THREE.Vector3(), T = new THREE.Vector3(), N = new THREE.Vector3(), B = new THREE.Vector3();
     const across = new THREE.Vector3(-a.dz, 0, a.dx).normalize();
-    const pos = [], idx = [];
+    const pos = [], idx = [], shadeCol = [];
     for (let i = 0; i <= SEG; i++) {
       const t = i / SEG;
       point(Math.max(0, t - 0.01), q); point(Math.min(1, t + 0.01), q2);
@@ -360,9 +367,16 @@ export function buildCrags(scene, flora) {
         const g = (j % RAD) / RAD * TAU;
         // the great ones are knotted and ribbed, like old bone or root
         const ribs = a.great ? Math.pow(Math.abs(Math.sin(t * a.span * 0.055 + Math.sin(g * 2) * 1.2)), 6) * 0.22 : 0;
-        const k = radius(t) * (1 + fbm(an, i * 0.34 + Math.cos(g) * 1.3, Math.sin(g) * 1.3, 3) * 0.65 + ribs);
+        const rough = fbm(an, i * 0.34 + Math.cos(g) * 1.3, Math.sin(g) * 1.3, 3);
         N.copy(across).multiplyScalar(Math.cos(g) * 1.15).addScaledVector(B, Math.sin(g) * 0.85);
+        // level beds cut across the whole curve, so they read as layered stone
+        const bedY = q.y + N.y * radius(t);
+        const groove = Math.pow(Math.abs(Math.sin(bedY * 0.082 + rough * 2.2)), 8);
+        const k = radius(t) * (1 + rough * 0.65 + ribs - groove * 0.085 * PASS2_TUNE.rock.strata);
         pos.push(q.x + N.x * k, q.y + N.y * k, q.z + N.z * k);
+        const occ = Math.max(0.52, Math.min(1.2, 1 + rough * 0.55 + ribs * 0.7 - groove * 0.3 - Math.max(0, -Math.sin(g)) * 0.24));
+        const o = 1 + (occ - 1) * PASS2_TUNE.rock.crevice;
+        shadeCol.push(o, o, o);
       }
     }
     for (let i = 0; i < SEG; i++) for (let j = 0; j < RAD; j++) {
@@ -371,6 +385,7 @@ export function buildCrags(scene, flora) {
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(shadeCol, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
     const m = new THREE.Mesh(g, a.great ? paleMat : rockMat);
@@ -464,18 +479,35 @@ export function buildCrags(scene, flora) {
   // ---------- waterfalls hugging the taller stacks ----------
   const uTime = { value: 0 };
   const fallMat = new THREE.ShaderMaterial({
-    uniforms: { uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    uniforms: { uTime, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, ...FALL, ...AIR },
+    fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv;
+      #include <fog_pars_vertex>
+      void main(){
+        vUv = uv;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
     fragmentShader: `
       uniform float uTime; varying vec2 vUv;
+      #include <fog_pars_fragment>
+      ${FALL_GLSL}
       void main(){
         float edge = smoothstep(0.0, 0.3, vUv.x) * smoothstep(1.0, 0.7, vUv.x);
         float streaks = 0.6 + 0.4*sin(vUv.x*38.0 + sin(vUv.y*22.0 + uTime*3.0)*1.7);
         float flow = 0.75 + 0.25*sin(vUv.y*40.0 + uTime*7.0 + vUv.x*9.0);
-        gl_FragColor = vec4(vec3(0.82, 0.93, 0.98)*flow, edge*streaks*0.75*smoothstep(0.0, 0.12, vUv.y));
+        // glassy at the lip and white lace toward the foot, in the great falls' colours
+        float drop = clamp(1.0 - vUv.y/0.9, 0.0, 1.0);
+        float foam = clamp(flow*streaks - 0.4 + drop*0.8, 0.0, 1.0);
+        vec3 col = mix(vec3(0.22, 0.52, 0.52), vec3(0.9, 0.96, 0.97), foam);
+        gl_FragColor = vec4(fallLit(col, foam), min(1.0, edge*streaks*0.8*smoothstep(0.0, 0.12, vUv.y)*uFallTune.x));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
       }`
   });
-  const mistMat = new THREE.SpriteMaterial({ map: TEX.smoke, color: 0xdff6ff, transparent: true, opacity: 0.4, depthWrite: false });
+  const mistMat = sprayMat(0.4);
   let falls = 0;
   for (const p of pts) {
     if (p.kind === 'spire' || p.H < 110 || falls >= 60 || rng() > 0.7) continue;
@@ -505,7 +537,7 @@ export function buildCrags(scene, flora) {
     group, colliders, list: pts, arches, pillars,
     setDensity(f) {
       see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2));
-      const share = Math.max(0.4, Math.min(1, f + 0.15));
+      const share = Math.min(1, Math.max(0.4, f + 0.15) * PASS2_TUNE.foliage.density);
       for (const R of regions.values()) for (const m of R.meshes) if (m.userData.all) m.count = Math.round(m.userData.all * share);
     },
     update(t, pos) {

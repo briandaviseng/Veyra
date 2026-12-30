@@ -1,6 +1,7 @@
 // A short-lived trail of the rider's passage. Water and foliage read the same
 // uniform block, so the world lights up behind you at night.
 import * as THREE from 'three';
+import { PASS3_TUNE } from '../config.js';
 
 export const WAKE_N = 6;
 const LIFE = 1.7;
@@ -17,7 +18,7 @@ export const Wake = {
     const d = this.last.distanceTo(pos);
     this.speed = dt > 0 ? d / dt : 0;
     this.last.copy(pos);
-    this.uWakeNight.value = night;
+    this.uWakeNight.value = night * PASS3_TUNE.wake;
 
     this.acc += dt;
     if (this.acc > 0.13) {

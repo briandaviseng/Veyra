@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildHeightField, buildTerrain } from './terrain.js';
-import { buildWater } from './water.js';
+import { buildWater, setFallQuality } from './water.js';
 import { buildSky } from './sky.js';
 import { buildFlora } from './flora.js';
 import { buildIslands } from './floating.js';
@@ -8,6 +8,8 @@ import { buildCrags } from './crags.js';
 import { buildDecor } from './decor.js';
 import { buildWildlife } from './wildlife.js';
 import { paintShade, paintIsles, updateAir } from './haze.js';
+import { setSurfaceQuality } from './rock.js';
+import { setFoliageQuality } from './foliage.js';
 import { buildCanopy } from './canopy.js';
 import { buildRange } from './range.js';
 import { buildCliffs } from './cliffs.js';
@@ -83,7 +85,7 @@ export async function buildWorld(scene, renderer, onProgress) {
       crags.update(elapsed, playerPos);
       cliffs.update(elapsed, playerPos, night);
       hometrees.update(playerPos);
-      decor.update(dt, night, playerPos);
+      decor.update(dt, night, playerPos, sky.atmos);
       wildlife.update(dt, playerPos, night);
     },
     setQuality(q) {
@@ -91,7 +93,9 @@ export async function buildWorld(scene, renderer, onProgress) {
       flora.setDensity(Q.flora, Q.spores, q);
       crags.setDensity(Q.flora);
       cliffs.setDensity(Q.flora);
-      decor.setDensity(Q.flora);
+      decor.setDensity(Q.flora, q);
+      setSurfaceQuality(q); setFallQuality(q);
+      setFoliageQuality(q);
       wildlife.setDensity(Q.flora);
       canopy.setQuality(q);
       range.setQuality(q);

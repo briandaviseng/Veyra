@@ -7,6 +7,8 @@ import { heightAt } from './terrain.js';
 import { mapPoint } from './kinglor.js';
 import { foliageMaterial } from './foliage.js';
 import { grainTexture } from './rock.js';
+import { AIR } from './haze.js';
+import { FALL, FALL_GLSL } from './water.js';
 import { curtainGeo, gardenGeo, topTreeGeo } from './crags.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, shuffle, clamp, lerp, smoothstep, TAU } from '../utils/math.js';
@@ -412,16 +414,31 @@ export function buildRange(scene) {
   // ---------- water spilling off the great ones ----------
   const uTime = { value: 0 };
   const fallMat = new THREE.ShaderMaterial({
-    uniforms: { uTime }, transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
+    uniforms: { uTime, fogColor: { value: new THREE.Color() }, fogDensity: { value: 0 }, ...FALL, ...AIR },
+    fog: true, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `varying vec2 vUv;
+      #include <fog_pars_vertex>
+      void main(){
+        vUv = uv;
+        vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
+      }`,
     fragmentShader: `
       uniform float uTime; varying vec2 vUv;
+      #include <fog_pars_fragment>
+      ${FALL_GLSL}
       void main(){
         float edge = smoothstep(0.0, 0.35, vUv.x) * smoothstep(1.0, 0.65, vUv.x);
         float streaks = 0.6 + 0.4*sin(vUv.x*31.0 + sin(vUv.y*30.0 + uTime*3.0)*1.7);
         float flow = 0.75 + 0.25*sin(vUv.y*90.0 + uTime*7.0 + vUv.x*9.0);
         float fade = smoothstep(0.0, 0.45, vUv.y) * smoothstep(1.0, 0.97, vUv.y);
-        gl_FragColor = vec4(vec3(0.85, 0.93, 1.0)*flow, edge*streaks*fade*0.7);
+        float foam = clamp(flow*streaks - 0.35 + (1.0 - vUv.y)*0.7, 0.0, 1.0);
+        vec3 col = mix(vec3(0.3, 0.6, 0.62), vec3(0.9, 0.96, 0.97), foam);
+        gl_FragColor = vec4(fallLit(col, foam), min(1.0, edge*streaks*fade*0.75*uFallTune.x));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        #include <fog_fragment>
       }`
   });
   list.slice(0, GREAT.length).filter((m, i) => m.R >= 110 && i % 2 === 0).forEach((m) => {

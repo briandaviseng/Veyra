@@ -1,12 +1,12 @@
 // Landmarks of the living world: titans, spirit trees, spirit seeds — plus the
 // streamed forest that fills everything between them.
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, FLORA } from '../config.js';
+import { WORLD, SITES, BIOMES, FLORA, PASS3_TUNE } from '../config.js';
 import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, TAU } from '../utils/math.js';
 import { Bus } from '../state.js';
-import { Geo, FOL, CELL, crown, strand, foliageMaterial, foliageAtlas } from './foliage.js';
+import { Geo, FOL, CELL, crown, strand, foliageMaterial, foliageAtlas, bio, setBio } from './foliage.js';
 import { buildForest } from './forest.js';
 import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 
@@ -33,11 +33,13 @@ function titan(seed, variant, near) {
     const c = Math.cos(a), s = Math.sin(a);
     G.tube([[c * baseR * 0.4, 17, s * baseR * 0.4], [c * (baseR + len * 0.35), 4, s * (baseR + len * 0.35)], [c * (baseR + len * 0.8), -4, s * (baseR + len * 0.8)]], [3.6, 2.2, 0.7], 4, BARK);
   }
+  const tips = [];
   for (let i = 0; i < 7; i++) {                       // limbs carrying their own crowns
     const a = (i / 7) * TAU + rng() * 0.5, y = Ht * (0.48 + rng() * 0.34), len = 34 + rng() * 28;
     const c = Math.cos(a), s = Math.sin(a);
     const tip = [c * len * 0.9, y + len * (0.32 + rng() * 0.2), s * len * 0.9];
     G.tube([[c * 3, y, s * 3], [c * len * 0.5, y + len * 0.12, s * len * 0.5], tip], [2.8, 1.9, 0.8], near ? 6 : 4, BARK);
+    tips.push(tip);
     crown(G, rng, { c: tip, rx: 18 + rng() * 7, ry: 9 + rng() * 3, n: Math.round(52 * leafN), size: 4.8 * big, under: 0.3, sway: 0.5, glowEvery: near ? 17 : 0 });
     if (near) for (let k = 0; k < 7; k++) {
       const u = 0.35 + rng() * 0.65, r = len * 0.9 * u;
@@ -47,6 +49,18 @@ function titan(seed, variant, near) {
   for (let i = 0; i < 5; i++) {
     const a = (i / 4) * TAU + rng(), r = i < 4 ? 17 : 0;
     crown(G, rng, { c: [Math.cos(a) * r, Ht + 2 + rng() * 9 + (i === 4 ? 12 : 0), Math.sin(a) * r], rx: 24 + rng() * 8, ry: 13 + rng() * 4, n: Math.round(70 * leafN), size: 5.6 * big, under: 0.35, sway: 0.6, glowEvery: near ? 17 : 0 });
+  }
+  if (near) {
+    const r2 = mulberry32(seed + 900);
+    G.layer();
+    for (const [x, y, z] of tips) {
+      crown(G, r2, { c: [x * 0.86, y - 9, z * 0.86], rx: 13, ry: 4, n: 14, size: 4.2, under: 0.5, sway: 0.5, shade: 0.62 });
+      crown(G, r2, { c: [x + (r2() - 0.5) * 14, y + 8, z + (r2() - 0.5) * 14], rx: 10, ry: 3.5, n: 12, size: 3.4, under: 0.1, sway: 0.6, shade: 1.3 });
+      for (let i = 0; i < 4; i++) {
+        const a = r2() * TAU, q = 4 + r2() * 14;
+        strand(G, [x + Math.cos(a) * q, y - 5, z + Math.sin(a) * q], 20 + r2() * 34, 1.1, { v: 0.5 + r2() * 0.3, sway: 1.7, glow: i === 0 && r2() < 0.4 ? 0.5 : 0 });
+      }
+    }
   }
   return { geo: G.build(), baseR, Ht };
 }
@@ -146,14 +160,31 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
       const t = i / 10;
       prof.push(new THREE.Vector2(2.4 + (1 - t) * (1 - t) * 9 + Math.sin(t * 9) * 0.5, t * 78));
     }
-    const trunk = new THREE.Mesh(new THREE.LatheGeometry(prof, 10), new THREE.MeshStandardMaterial({ map: TEX.bark, color: 0x8a7ab8, roughness: 0.9 }));
+    const trunk = new THREE.Mesh(new THREE.LatheGeometry(prof, 10), new THREE.MeshStandardMaterial({ map: TEX.bark, color: 0xd8ccff, emissive: 0x14262e, roughness: 0.9 }));
     trunk.castShadow = true;
     g.add(trunk);
-    const canopyMatT = new THREE.MeshStandardMaterial({ map: foliageAtlas(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xaefff0, emissive: 0x1d8a74, emissiveIntensity: 0.45, roughness: 0.85 });
+    const canopyMatT = new THREE.MeshStandardMaterial({ map: foliageAtlas(), vertexColors: true, alphaTest: 0.42, side: THREE.DoubleSide, color: 0xaefff0, emissive: 0x1d8a74, emissiveMap: foliageAtlas(), emissiveIntensity: 0.6, roughness: 0.85 });
+    // the crown's own light follows its leaves: dim inside, bright at the tips
+    canopyMatT.onBeforeCompile = (s) => {
+      s.fragmentShader = s.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= vColor.rgb * vColor.rgb;`);
+    };
+    canopyMatT.customProgramCacheKey = () => 'spiritCrown';
     const SG = new Geo(), sr = mulberry32(60 + spiritTrees.length);
     for (let i = 0; i < 7; i++) {
       const a = (i / 5) * TAU, rad = i < 5 ? 13 : 20;
       crown(SG, sr, { c: [Math.cos(a) * rad, 76 + (i % 3) * 6, Math.sin(a) * rad], rx: i < 5 ? 19 : 13, ry: i < 5 ? 12 : 9, n: i < 5 ? 80 : 45, size: 4.2, under: 0.3 });
+    }
+    const s2 = mulberry32(160 + spiritTrees.length);
+    SG.layer();
+    for (let i = 0; i < 12; i++) {
+      const a = i / 12 * TAU + s2() * 0.4, rad = 10 + s2() * 19;
+      if (i % 2) crown(SG, s2, { c: [Math.cos(a) * rad * 0.6, 72 + s2() * 6, Math.sin(a) * rad * 0.6], rx: 10, ry: 5, n: 22, size: 3.6, under: 0.6, shade: 0.6 });
+      else crown(SG, s2, { c: [Math.cos(a) * rad, 86 + s2() * 10, Math.sin(a) * rad], rx: 8, ry: 4.5, n: 12, size: 2.8, under: 0.1, shade: 1.12 });
+      for (let k = 0; k < 3; k++) {
+        const b = a + (s2() - 0.5) * 0.5, q = rad * (0.8 + s2() * 0.45);
+        strand(SG, [Math.cos(b) * q, 74 + s2() * 8, Math.sin(b) * q], 12 + s2() * 24, 0.8, { v: 0.42 + s2() * 0.3 });
+      }
     }
     const blobs = new THREE.Mesh(SG.build(), canopyMatT);
     blobs.castShadow = true;
@@ -172,38 +203,70 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     }
     tendrils.instanceMatrix.needsUpdate = true;
     g.add(tendrils);
+    // a second, finer fall of tendrils further out, and a bead of light at every tip
+    const fine = new THREE.InstancedMesh(tendrilGeo, tendrilMat, 60), beads = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.34, 0), tendrilMat, 132);
+    fine.frustumCulled = beads.frustumCulled = false;
+    const tipM = new THREE.Matrix4(), end = new THREE.Vector3();
+    for (let i = 0; i < 72; i++) {
+      tendrils.getMatrixAt(i, tipM);
+      beads.setMatrixAt(i, tipM.makeTranslation(end.set(0, -1, 0).applyMatrix4(tipM)));
+    }
+    const s3 = mulberry32(260 + spiritTrees.length);
+    for (let i = 0; i < 60; i++) {
+      const a = s3() * TAU, r = 18 + s3() * 17;
+      dummy.position.set(Math.cos(a) * r, 68 + s3() * 12, Math.sin(a) * r);
+      dummy.rotation.set(randRange(s3, -0.16, 0.16), 0, randRange(s3, -0.16, 0.16));
+      dummy.scale.set(0.55, randRange(s3, 8, 40), 0.55);
+      dummy.updateMatrix();
+      fine.setMatrixAt(i, dummy.matrix);
+      beads.setMatrixAt(72 + i, tipM.makeTranslation(end.set(0, -1, 0).applyMatrix4(dummy.matrix)));
+    }
+    g.add(fine, beads);
     const aura = new THREE.Mesh(new THREE.RingGeometry(58, 61, 48), new THREE.MeshBasicMaterial({ color: 0x38f2ff, transparent: true, opacity: 0.1, side: THREE.DoubleSide, depthWrite: false }));
     aura.rotation.x = -Math.PI / 2; aura.position.y = 0.6;
     g.add(aura);
     group.add(g);
-    spiritTrees.push({ pos: new THREE.Vector3(site.x, y, site.z), name: site.name, group: g, aura, tendrilMat, canopyMat: canopyMatT, hp: 100, dimT: 0 });
+    spiritTrees.push({ pos: new THREE.Vector3(site.x, y, site.z), name: site.name, group: g, drift: [tendrils, fine, beads], aura, tendrilMat, canopyMat: canopyMatT, trunkMat: trunk.material, hp: 100, dimT: 0 });
     colliders.push({ kind: 'cyl', x: site.x, z: site.z, y0: y - 3, y1: y + 78, rBase: 11.4, rTop: 2.4, curve: 2 });
   }
   await yieldFrame(); onProgress(0.93);
 
 
-  function glowPoints(count, place, size, drift, maxPx) {
+  function glowPoints(count, place, size, drift, maxPx, { rise = 0, box = null } = {}) {
     const pos = new Float32Array(count * 3), seed = new Float32Array(count);
     for (let i = 0; i < count; i++) { const p = place(i); pos[i * 3] = p.x; pos[i * 3 + 1] = p.y; pos[i * 3 + 2] = p.z; seed[i] = rng() * 100; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
-    const uni = { uTime: { value: 0 }, uOpacity: { value: 0.5 }, uScale: { value: 600 }, uMap: { value: drift ? TEX.spore : TEX.sprite }, uDrift: { value: drift ? 1 : 0 }, uSize: { value: size }, uMaxPx: { value: maxPx } };
+    const uni = { uTime: { value: 0 }, uOpacity: { value: 0.5 }, uScale: { value: 600 }, uMap: { value: drift ? TEX.spore : TEX.sprite }, uDrift: { value: drift ? 1 : 0 }, uSize: { value: size }, uMaxPx: { value: maxPx },
+      uRise: { value: rise }, uWrap: { value: box ? 1 : 0 }, uBox: { value: new THREE.Vector3(...(box || [1, 1, 1])) }, uCentre: { value: new THREE.Vector3() } };
     const mat = new THREE.ShaderMaterial({
       uniforms: uni, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       vertexShader: `
         attribute float aSeed;
-        uniform float uTime, uScale, uDrift, uSize, uMaxPx;
+        uniform float uTime, uScale, uDrift, uSize, uMaxPx, uRise, uWrap;
+        uniform vec3 uBox, uCentre;
         varying float vA; varying vec3 vC;
         void main(){
           vec3 p = position;
           p.x += sin(uTime*0.25 + aSeed*17.0)*3.0*uDrift;
           p.y += sin(uTime*0.18 + aSeed*29.0)*2.2*uDrift;
           p.z += cos(uTime*0.21 + aSeed*23.0)*3.0*uDrift;
+          // motes hang in the air and wrap around the rider, out of sight at the edges
+          float edge = 1.0;
+          if (uWrap > 0.5) {
+            p = mod(p - uCentre + uBox, uBox*2.0) - uBox + uCentre;
+            vec3 q = abs(p - uCentre) / uBox;
+            edge = 1.0 - smoothstep(0.7, 1.0, max(q.x, max(q.y, q.z)));
+          }
+          // spores lift slowly, fade, and begin again
+          float f = fract(uTime*(0.014 + fract(aSeed*0.07)*0.014) + aSeed*0.61);
+          p.y += (f - 0.5) * 30.0 * uRise;
+          edge *= mix(1.0, smoothstep(0.0, 0.18, f) * smoothstep(1.0, 0.75, f), min(uRise, 1.0));
           vec4 mv = modelViewMatrix * vec4(p, 1.0);
           float d = max(0.1, -mv.z);
           gl_PointSize = min(uMaxPx, uSize * uScale / d);
-          vA = (0.55 + 0.45*sin(uTime*0.8 + aSeed*40.0)) * smoothstep(2.0, 14.0, d);
+          vA = (0.6 + 0.4*sin(uTime*(0.45 + fract(aSeed*0.13)*0.9) + aSeed*40.0)) * smoothstep(2.0, 14.0, d) * edge;
           vC = mix(vec3(0.5,1.0,1.0), vec3(1.0,0.6,0.95), step(0.6, fract(aSeed*0.37)));
           gl_Position = projectionMatrix * mv;
         }`,
@@ -226,9 +289,9 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   const spores = glowPoints(1400, () => {
     const t = spiritTrees[(rng() * spiritTrees.length) | 0];
     return { x: t.pos.x + randRange(rng, -170, 170), y: t.pos.y + randRange(rng, 8, 110), z: t.pos.z + randRange(rng, -170, 170) };
-  }, 0.8, true, 22);
+  }, 0.8, true, 22, { rise: 1 });
   // drifting motes that follow the rider through the jungle
-  const motes = glowPoints(900, () => ({ x: randRange(rng, -200, 200), y: randRange(rng, -60, 60), z: randRange(rng, -200, 200) }), 0.55, true, 12);
+  const motes = glowPoints(900, () => ({ x: randRange(rng, -200, 200), y: randRange(rng, -60, 60), z: randRange(rng, -200, 200) }), 0.55, true, 12, { box: [200, 60, 200] });
 
   // ---------- Spirit seeds ----------
   const seedPts = [];
@@ -243,7 +306,7 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   seeds.forEach(s => s.base = s.pos.clone());
 
   const fill = new THREE.Color();
-  let elapsed = 0;
+  let elapsed = 0, motion = 1;
   return {
     group, spiritTrees, colliders, giants, titanPts, forest,
     seeds: {
@@ -270,6 +333,8 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     },
     setDensity(f, sporeF, q) {
       if (q) forest.setQuality(q);
+      motion = (PASS3_TUNE.tier[q] || PASS3_TUNE.tier.high).motion;
+      spores.uni.uRise.value = PASS3_TUNE.life.drift * motion;
       nearRange = 720 * Math.max(0.6, Math.min(1.2, f + 0.25));
       lastSort.set(1e9, 1e9);
       // Titans are landmarks with colliders — never density-culled.
@@ -281,20 +346,26 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
       elapsed += dt;
       FOL.uTime.value = elapsed;
       FOL.uNight.value = night;
-      FOL.uFill.value.setRGB(0.09, 0.105, 0.09).lerp(fill.setRGB(0.17, 0.2, 0.52), night);
+      setBio(night);
+      const N = PASS3_TUNE.night, glow = bio();
+      FOL.uFill.value.setRGB(0.09, 0.105, 0.09).lerp(fill.setRGB(0.17, 0.2, 0.52).multiplyScalar(N.fill), night);
       if (atmos) { FOL.uSunDir.value.copy(atmos.lightDir); FOL.uSunCol.value.copy(atmos.sunCol); }
       forest.update(playerPos);
       sortTitans(playerPos);
       spores.uni.uTime.value = elapsed; motes.uni.uTime.value = elapsed;
-      spores.uni.uOpacity.value = 0.22 + night * 0.5;
-      motes.uni.uOpacity.value = 0.12 + night * 0.6;
-      motes.pts.position.set(Math.round(playerPos.x / 200) * 200, playerPos.y, Math.round(playerPos.z / 200) * 200);
+      spores.uni.uOpacity.value = 0.22 + glow * 0.52 * N.spores;
+      motes.uni.uOpacity.value = 0.12 + glow * 0.65 * N.motes;
+      motes.uni.uCentre.value.copy(playerPos);
       for (const tr of spiritTrees) {
         tr.dimT = Math.max(0, tr.dimT - dt);
         const dim = tr.dimT > 0 ? 0.25 : 1;
-        tr.tendrilMat.emissiveIntensity = (1.1 + night * 1.9) * dim;
-        tr.canopyMat.emissiveIntensity = (0.35 + night * 0.7) * dim;
-        tr.aura.material.opacity = (0.07 + night * 0.09) * dim + Math.sin(elapsed * 2) * 0.02;
+        const sway = Math.sin(elapsed * 0.23 + tr.pos.x) * 0.06;
+        for (const d of tr.drift) d.rotation.y = sway;
+        const lit = glow * N.spirit, breath = Math.sin(elapsed * 0.9 + tr.pos.x) * PASS3_TUNE.life.pulse * motion;
+        tr.tendrilMat.emissiveIntensity = (1.1 + lit * 0.95) * (1 + breath * 0.12) * dim;
+        tr.canopyMat.emissiveIntensity = (0.65 + lit * 1.25) * (1 + breath * 0.07) * dim;
+        tr.trunkMat.emissiveIntensity = (1 + lit) * dim;
+        tr.aura.material.opacity = (0.07 + lit * 0.11) * dim + Math.sin(elapsed * 2) * 0.02;
       }
     }
   };
