@@ -2,12 +2,12 @@
 // around the rider as they fly, from the same deterministic grid every time,
 // with three levels of detail so the canopy can be dense and the map huge.
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES } from '../config.js';
+import { WORLD, SITES, BIOMES, PASS4_TUNE } from '../config.js';
 import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
 import { clearingAt, cliffSide } from './kinglor.js';
 import { nearWall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
-import { mulberry32, TAU } from '../utils/math.js';
+import { mulberry32, lerp, TAU } from '../utils/math.js';
 
 const S = 22;                       // canopy grid spacing
 const SIZE = [264, 792, 2376];      // near cell, mid block, far block
@@ -241,7 +241,7 @@ export function buildForest(scene, titans) {
       block.get(k).push([x, z, r * r]);
     }
   };
-  for (const t of titans) stamp(t.x, t.z, 15 * t.sc);
+  for (const t of titans) stamp(t.x, t.z, (t.hero ? 30 : 15) * t.sc);
   for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 2.9);
   for (const t of SITES.trees) stamp(t.x, t.z, 55);
   for (const t of SITES.bases) stamp(t.x, t.z, 115);
@@ -253,6 +253,8 @@ export function buildForest(scene, titans) {
   };
 
   let quality = QUAL.high;
+  const F = PASS4_TUNE.scale.forest;
+  const broad = 1 + 0.28 * F;          // smaller trees keep wide heads, so the forest stays closed
   const nodes = new Map();
 
   function mesh(node, geo, list) {
@@ -299,17 +301,21 @@ export function buildForest(scene, titans) {
       if (slopeAt(x, z) > 1.15 || blocked(x, z) || nearWall(x, z)) continue;
       const u = hsh(i, j, 4);
       const kind = b === 7 ? (u < 0.45 ? 0 : u < 0.8 ? 3 : 2) : b === 6 ? (u < 0.4 ? 3 : u < 0.7 ? 2 : u < 0.9 ? 0 : 1) : b === 3 ? (u < 0.5 ? 1 : 0) : (u < 0.46 ? 0 : u < 0.66 ? 1 : u < 0.84 ? 2 : 3);
-      let sc = 0.68 + hsh(i, j, 5) * 0.62;
-      if (under) sc = 0.55 + hsh(i, j, 5) * 0.5;
-      else if (hsh(i, j, 6) > 0.94) sc *= 1.6;
+      const u5 = hsh(i, j, 5), tall = hsh(i, j, 6);
+      let sc = 0.68 + u5 * 0.62;
+      if (under) sc = 0.55 + u5 * 0.5;
+      else if (tall > 0.94) sc *= 1.6;
+      // mostly small growth with a few that stand up, so the landmarks tower over it
+      const small = under ? 0.38 + Math.pow(u5, 1.4) * 0.47 : (0.46 + Math.pow(u5, 1.5) * 0.56) * (tall > 0.95 ? 1.55 : 1);
+      sc = lerp(sc, small, F);
       const p = PAL[b];
       const c = hsh(i, j, 7) < (b === 0 || b === 6 ? 0.075 : 0.03) ? ACCENT[(hsh(i, j, 8) * ACCENT.length) | 0] : p[(hsh(i, j, 8) * p.length) | 0];
       const v = 0.82 + hsh(i, j, 9) * 0.34, rot = hsh(i, j, 10) * TAU;
-      if (lod === 2) push(far, x, h - 1, z, rot, sc * 1.55, sc * 1.05, c, v);
-      else push(trees[kind], x, h - 0.8, z, rot, sc, sc * (0.88 + hsh(i, j, 11) * 0.3), c, v);
+      if (lod === 2) push(far, x, h - 1, z, rot, sc * 1.55 * (1 + 0.18 * F), sc * 1.05, c, v);
+      else push(trees[kind], x, h - 0.8, z, rot, sc * broad, sc * (0.88 + hsh(i, j, 11) * 0.3), c, v);
       if (lod === 0 && hsh(i, j, 12) < 0.55) {
-        const a = hsh(i, j, 13) * TAU, r = (3 + hsh(i, j, 14) * 8) * sc;
-        push(hang, x + Math.cos(a) * r, h + (21 + hsh(i, j, 15) * 7) * sc, z + Math.sin(a) * r, a, 1, 0.6 + hsh(i, j, 16) * 1.1, c, v * 0.85);
+        const a = hsh(i, j, 13) * TAU, r = (3 + hsh(i, j, 14) * 8) * sc * broad;
+        push(hang, x + Math.cos(a) * r, h + (21 + hsh(i, j, 15) * 7) * sc, z + Math.sin(a) * r, a, 1, (0.6 + hsh(i, j, 16) * 1.1) * lerp(1, Math.min(1, sc / 0.85), F), c, v * 0.85);
       }
       sumH += h; count++; if (h > maxH) maxH = h; if (h < minH) minH = h;
     }
@@ -359,9 +365,9 @@ export function buildForest(scene, titans) {
       const dry = b === 4 || b === 5;
       if (dry) { if (u < 0.12) push(L.rock, x, h + 0.4, z, rot, 1 + r2 * 5, 0.8 + r3 * 3, c); else if (u < 0.3) push(L.grass, x, h, z, rot, 0.8 + r2, 0.8 + r3, c, v); continue; }
       if (cover > 0.25) {
-        if (u < 0.2) push(L.broad, x, h - 0.3, z, rot, 0.6 + r2 * 1.1, 0.6 + r2 * 1.1, c, v);
+        if (u < 0.2) push(L.broad, x, h - 0.3, z, rot, lerp(0.6 + r2 * 1.1, 0.5 + r2 * 0.75, F), lerp(0.6 + r2 * 1.1, 0.5 + r2 * 0.75, F), c, v);
         else if (u < 0.55) push(L.fern, x, h - 0.3, z, rot, 0.7 + r2, 0.7 + r2, c, v);
-        else if (u < 0.73) push(L.bush, x, h - 0.5, z, rot, 0.7 + r2 * 1.3, 0.7 + r2 * 1.3, c, v * 0.85);
+        else if (u < 0.73) push(L.bush, x, h - 0.5, z, rot, lerp(0.7 + r2 * 1.3, 0.6 + r2 * 0.9, F), lerp(0.7 + r2 * 1.3, 0.6 + r2 * 0.9, F), c, v * 0.85);
         else if (u < 0.79) push(L.glow, x, h - 0.1, z, rot, 0.7 + r2 * 1.5, 0.7 + r2 * 1.5, ACCENT[(r3 * ACCENT.length) | 0]);
         else if (u < 0.835) push(L.stalk, x, h - 0.2, z, rot, 0.7 + r2 * 0.8, 0.7 + r3 * 0.9, p[(r2 * p.length) | 0], v);
         else if (u < 0.855) push(L.palm, x, h - 0.2, z, rot, 0.7 + r2 * 0.8, 0.7 + r3 * 0.8, PAL[6][(r3 * 4) | 0]);

@@ -2,7 +2,7 @@
 // Four weathered shapes, instanced at every size from boulder to half a
 // kilometre, grown over with trees and trailing vines.
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, ISLANDS } from '../config.js';
 import { heightAt } from './terrain.js';
 import { mapPoint } from './kinglor.js';
 import { foliageMaterial } from './foliage.js';
@@ -226,10 +226,8 @@ const GREAT = [
 ];
 const CEIL = 1550;            // nothing's crown rises past this
 
-export function buildRange(scene) {
-  const rng = mulberry32(60601);
-  const group = new THREE.Group();
-  scene.add(group);
+// Where each floating mountain hangs: the same run of numbers every time.
+function layout(rng) {
   const list = [];
 
   const add = (x, z, R, y, v) => {
@@ -257,6 +255,24 @@ export function buildRange(scene) {
   };
   scatter(48, 40, 110);
   scatter(80, 11, 40);
+  return list;
+}
+
+// The lowest floating rock over a spot, so nothing is grown up into it.
+let hanging = null;
+export function skyFloor(x, z, reach = 0) {
+  if (!hanging) hanging = layout(mulberry32(60601)).map(m => ({ x: m.x, z: m.z, R: m.R, low: m.y - 40 }))
+    .concat(ISLANDS.map(i => ({ x: i.x, z: i.z, R: i.r * 1.1, low: i.y - i.r * 2.2 })));
+  let low = Infinity;
+  for (const m of hanging) if (Math.hypot(m.x - x, m.z - z) < m.R + reach) low = Math.min(low, m.low);
+  return low;
+}
+
+export function buildRange(scene) {
+  const rng = mulberry32(60601);
+  const group = new THREE.Group();
+  scene.add(group);
+  const list = layout(rng);
 
   // ---------- stone, instanced per shape and level of detail ----------
   const mat = massMaterial();

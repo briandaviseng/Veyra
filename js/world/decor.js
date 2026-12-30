@@ -1,7 +1,8 @@
 // Valley mist and god rays. Hanging moss now lives in the tiled flora field.
 import * as THREE from 'three';
-import { WORLD, PASS2_TUNE, PASS3_TUNE } from '../config.js';
+import { WORLD, PASS2_TUNE, PASS3_TUNE, PASS4_TUNE } from '../config.js';
 import { heightAt, groveAt } from './terrain.js';
+import { mistAt } from './haze.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, TAU, lerp, clamp, smoothstep } from '../utils/math.js';
 
@@ -62,18 +63,26 @@ export function buildDecor(scene) {
   }
   const pwrap = (v, c) => c + ((((v - c + PSPAN / 2) % PSPAN) + PSPAN) % PSPAN) - PSPAN / 2;
 
+  const V = PASS4_TUNE.depth.valley;
+  const SEEK = [[240, 0], [-240, 0], [0, 240], [0, -240], [170, 170], [-170, -170], [170, -170], [-170, 170]];
   function settle(o, x, z) {
     o.x = x; o.z = z;
-    const h = heightAt(x, z);
+    let h = heightAt(x, z), px = x, pz = z;
+    // a bank slides to the lowest ground near its spot, so they gather in rivers and gorges
+    if (o.sp && V > 0) for (const [dx, dz] of SEEK) {
+      const at = heightAt(x + dx * V, z + dz * V);
+      if (at < h - 3) { h = at; px = x + dx * V; pz = z + dz * V; }
+    }
     if (o.sp) {
       o.sp.visible = o.on && h < 160;
       // banks lie thick and wide in the river bottoms, thin on dry ground
-      o.valley = clamp((WORLD.waterY + 24 - h) / 22, 0, 1);
+      o.px = px; o.pz = pz;
+      o.valley = Math.max(clamp((WORLD.waterY + 24 - h) / 22, 0, 1), V * mistAt(px, pz));
       const s = o.s * (0.75 + 0.55 * o.valley);
       o.w = s; o.t = s * (o.high ? 0.13 : 0.22);
       o.sp.scale.set(o.w, o.t, 1);
       o.y0 = Math.max(h, WORLD.waterY) + o.lift * (1 - 0.4 * o.valley);
-      o.sp.position.set(x, o.y0, z);
+      o.sp.position.set(px, o.y0, pz);
     } else {
       o.ok = h > WORLD.waterY && h < 200 && groveAt(x, z) > 0.3;
       o.m.visible = o.on && o.ok;
@@ -115,15 +124,15 @@ export function buildDecor(scene) {
       // the banks take the colour of the air, warmed by a low sun
       haze.copy(atmos.fogColor).lerp(white, 0.42).lerp(atmos.sunCol, 0.18 * (1 - night));
       for (const m of mists) {
-        m.sp.position.x = m.x + Math.sin(elapsed * 0.05 + m.ph) * 45;
-        m.sp.position.z = m.z + Math.sin(elapsed * 0.037 + m.ph * 1.7) * 28 * drift;
+        m.sp.position.x = m.px + Math.sin(elapsed * 0.05 + m.ph) * 45;
+        m.sp.position.z = m.pz + Math.sin(elapsed * 0.037 + m.ph * 1.7) * 28 * drift;
         m.sp.position.y = m.y0 + Math.sin(elapsed * 0.11 + m.ph) * 1.6;
         // thin out close by, so flying through one never shows a hard card
         const near = smoothstep(90, 340, Math.hypot(m.sp.position.x - pos.x, m.sp.position.y - pos.y, m.sp.position.z - pos.z));
         m.sp.material.color.copy(haze);
         const swell = Math.sin(elapsed * 0.09 + m.ph * 2.3) * 0.05 * drift;
         m.sp.scale.set(m.w * (1 + swell), m.t * (1 - swell), 1);
-        m.sp.material.opacity = Math.min(0.45, lerp(1, 1.35, night) * (0.055 + 0.125 * m.valley) * (m.high ? 0.75 : 1) * near * M.banks * tierMist * (0.8 + 0.2 * Math.sin(elapsed * 0.2 + m.ph)));
+        m.sp.material.opacity = Math.min(0.45, lerp(1, 1.35, night) * lerp(0.055 + 0.125 * m.valley, 0.018 + 0.135 * m.valley, V) * (m.high ? 0.75 : 1) * near * M.banks * tierMist * (0.8 + 0.2 * Math.sin(elapsed * 0.2 + m.ph)));
       }
       // shafts lie along the sun's own direction and turn to face the rider
       axis.copy(atmos.lightDir); axis.y = Math.max(axis.y, 0.42); axis.normalize();

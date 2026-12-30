@@ -1,12 +1,12 @@
 // Rock stacks, mossy natural arches, moss curtains, lianas and waterfalls.
 import * as THREE from 'three';
-import { WORLD, SITES, SPAWN, riverX, PASS2_TUNE } from '../config.js';
+import { WORLD, SITES, SPAWN, riverX, PASS2_TUNE, PASS4_TUNE } from '../config.js';
 import { KARST, RIDGES, RIVER_SPANS, RING_PATH, mapPoint, riverDist, clearingAt, cliffSide, boundaryZ } from './kinglor.js';
 import { heightAt } from './terrain.js';
 import { nearWall, inFall, edgeDist, GREAT_TREES } from './plateau.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
-import { mulberry32, randRange, shuffle, TAU } from '../utils/math.js';
+import { mulberry32, randRange, shuffle, clamp, lerp, TAU } from '../utils/math.js';
 import { mergeParts } from './tiles.js';
 import { Geo, FOL, crown, strand, foliageMaterial } from './foliage.js';
 import { AIR } from './haze.js';
@@ -33,6 +33,16 @@ const underGreat = (x, z, pad) => GREAT_ARCHES.some(a => [-1, 1].some(e => Math.
 const domeK = (t) => t > 0.82 ? Math.sqrt(Math.max(0.015, 1 - ((t - 0.82) / 0.182) ** 2)) : 1;
 const shape = (t) => profile(t) * domeK(t);
 
+// One point of a pillar's skin: x and z in rock radii, y in rock heights.
+function stackPoint(noise, a, t) {
+  const c = Math.cos(a), sn = Math.sin(a);
+  const lump = fbm(noise, c * 1.6 + t * 1.3, sn * 1.6 + t * 3.4, 3);
+  const flute = fbm(noise, c * 4.2 + 7, sn * 4.2 + t * 0.9, 2);
+  const ledge = Math.sin(t * 31 + lump * 5) * 0.035;
+  const k = profile(t) * domeK(t) * (1 + lump * 0.46 + flute * 0.2 + ledge);
+  return { x: c * k, y: t + lump * 0.035 * (t > 0.05 ? 1 : 0), z: sn * k, lump, flute, ledge };
+}
+
 // A weathered pillar: domed crown, fluted flanks, soft ledges. One open grid,
 // so the normals run smoothly right round it.
 function stackGeo(seed, COLS = 22, ROWS = 24) {
@@ -41,14 +51,9 @@ function stackGeo(seed, COLS = 22, ROWS = 24) {
   const tone = (v) => { const o = 1 + (v - 1) * PASS2_TUNE.rock.crevice; col.push(o, o, o); };
   for (let j = 0; j <= ROWS; j++) {
     const t = j / ROWS;
-    const dome = domeK(t);
     for (let i = 0; i < COLS; i++) {
-      const a = i / COLS * TAU, c = Math.cos(a), sn = Math.sin(a);
-      const lump = fbm(noise, c * 1.6 + t * 1.3, sn * 1.6 + t * 3.4, 3);
-      const flute = fbm(noise, c * 4.2 + 7, sn * 4.2 + t * 0.9, 2);
-      const ledge = Math.sin(t * 31 + lump * 5) * 0.035;
-      const k = profile(t) * dome * (1 + lump * 0.46 + flute * 0.2 + ledge);
-      pos.push(c * k, t + lump * 0.035 * (t > 0.05 ? 1 : 0), sn * k);
+      const { x, y, z, lump, flute, ledge } = stackPoint(noise, i / COLS * TAU, t);
+      pos.push(x, y, z);
       // flutes and hollows sit in shade, each ledge throws a line beneath it
       tone(Math.max(0.55, Math.min(1.18, 1 + flute * 0.85 + lump * 0.35 + Math.min(0, ledge) * 4.5 - Math.max(0, 0.18 - t) * 0.9)));
     }
@@ -71,27 +76,27 @@ function stackGeo(seed, COLS = 22, ROWS = 24) {
 }
 
 // ---------- hanging and clinging growth, built once and instanced ----------
-export function curtainGeo(seed) {
+export function curtainGeo(seed, strands = 7, width = 1.25) {
   const G = new Geo(), rng = mulberry32(seed);
-  for (let i = 0; i < 7; i++) {
-    const x = -6 + i * 2 + (rng() - 0.5) * 1.4, z = (rng() - 0.5) * 2;
-    strand(G, [x, rng() * 0.6, z], 7 + rng() * 15, 1.25 + rng() * 0.5, { v: 0.6 + rng() * 0.25, sway: 0.5, glow: rng() < 0.18 ? 0.55 : 0 });
+  for (let i = 0; i < strands; i++) {
+    const x = -6 + i * 12 / (strands - 1) + (rng() - 0.5) * 1.4, z = (rng() - 0.5) * 2;
+    strand(G, [x, rng() * 0.6, z], 7 + rng() * 15, width + rng() * 0.5, { v: 0.6 + rng() * 0.25, sway: 0.5, glow: rng() < 0.18 ? 0.55 : 0 });
   }
   return G.build();
 }
-export function gardenGeo(seed) {
+export function gardenGeo(seed, cards = 38, size = 2.1, vines = 6) {
   const G = new Geo(), rng = mulberry32(seed);
-  crown(G, rng, { c: [0, 3.4, 0], rx: 6.5, ry: 4.2, n: 38, size: 2.1, sway: 0.2, under: 0.55 });
-  for (let i = 0; i < 6; i++) {
-    const a = i / 6 * TAU + rng();
+  crown(G, rng, { c: [0, 3.4, 0], rx: 6.5, ry: 4.2, n: cards, size, sway: 0.2, under: 0.55 });
+  for (let i = 0; i < vines; i++) {
+    const a = i / vines * TAU + rng();
     strand(G, [Math.cos(a) * 5.4, 2.4, Math.sin(a) * 5.4], 4 + rng() * 7, 1.1, { v: 0.62 });
   }
   return G.build();
 }
-export function topTreeGeo() {
+export function topTreeGeo(cards = 80, size = 3) {
   const G = new Geo(), rng = mulberry32(88);
   G.tube([[0, -2, 0], [1.2, 9, 0], [0, 18, 0]], [1.4, 0.9, 0.45], 5, BARK);
-  crown(G, rng, { c: [0, 20, 0], rx: 11, ry: 5.5, n: 80, size: 3, sway: 0.3, under: 0.35, glowEvery: 17 });
+  crown(G, rng, { c: [0, 20, 0], rx: 11, ry: 5.5, n: cards, size, sway: 0.3, under: 0.35, glowEvery: 17 });
   for (let i = 0; i < 10; i++) {
     const a = rng() * TAU, r = 5 + rng() * 5;
     strand(G, [Math.cos(a) * r, 18, Math.sin(a) * r], 5 + rng() * 8, 1.0, { v: 0.6 });
@@ -99,7 +104,7 @@ export function topTreeGeo() {
   return G.build();
 }
 
-export function buildCrags(scene, flora) {
+export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const rng = mulberry32(9001);
   const noise = makeNoise2D(515);
   const group = new THREE.Group();
@@ -217,6 +222,15 @@ export function buildCrags(scene, flora) {
     }
   }
 
+  // The great spires stand taller and their lesser neighbours shorter, so the group
+  // has a clear order of size. Footprints, and so everything round them, are unchanged.
+  const { ledge: K, hero: H } = PASS4_TUNE.scale;
+  pts.filter(p => p.kind === 'spire').forEach((p, i) => {
+    p.H0 = p.H;
+    const tall = p.H * lerp(1, i < 11 ? 1.3 : 0.85, H);
+    if (tall < p.H || p.y + tall + 40 < skyFloor(p.x, p.z, p.R)) p.H = tall;
+  });
+
   // ---------- the stone, batched per region with a plainer shape far off ----------
   const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true });
   const karstMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true, tint: [1.45, 1.32, 1.06] });
@@ -277,32 +291,126 @@ export function buildCrags(scene, flora) {
   const tint = () => rng() < 0.06 ? accents[rng() * 3 | 0] : greens[rng() * greens.length | 0];
   const put = (kind, x, y, z, sx, sy = sx, yaw = rng() * TAU) => region(x, z)[kind].push({ x, y, z, sx, sy, yaw, c: tint() });
   const curtain = (x, y, z, s, yaw, len = 1) => put(rng() < 0.5 ? 'curtain' : 'curtain2', x, y, z, s, s * len, yaw);
+  // Smaller growth makes the rock it clings to read as huge. `shrink` scales a plant down;
+  // the extra plants that fill the gaps use their own random run, so nothing else moves.
+  const shrink = (f) => lerp(1, f, PASS4_TUNE.scale.ledge);
+  const capped = (s, f, most) => lerp(s, Math.min(s * f, most), PASS4_TUNE.scale.ledge);
+  const more = mulberry32(9101), extras = [];
+  const extra = (kind, x, y, z, sx, sy = sx, yaw = more() * TAU) => extras.push({ kind, x, y, z, sx, sy, yaw, c: greens[more() * greens.length | 0] });
+  const many = (n) => Math.round(n * PASS4_TUNE.scale.ledge);
+
+  // Where a plant really meets the rock: the same lumps the stone was built from.
+  const skins = { 40: makeNoise2D(40), 41: makeNoise2D(41), 52: makeNoise2D(52), 57: makeNoise2D(57) };
+  const onSkin = (p, a, t, lift = 0) => {
+    const s = stackPoint(skins[(p.kind === 'spire' ? [52, 57] : [40, 41])[p.v]], a, t);
+    const c = Math.cos(p.rot), sn = Math.sin(p.rot);
+    const x = s.x * c + s.z * sn, z = s.z * c - s.x * sn, out = Math.atan2(z, x);
+    return { x: p.x + x * p.R + Math.cos(out) * lift, y: p.y + s.y * p.H, z: p.z + z * p.R + Math.sin(out) * lift, out, lump: s.lump };
+  };
+  // slide a plant from its rough spot onto the skin, so it is not buried in a bulge
+  const seat = (p, a, t, x, y, z, lift = 1) => {
+    const q = onSkin(p, a - p.rot, t, lift);
+    return [lerp(x, q.x, K), lerp(y, q.y, K), lerp(z, q.z, K)];
+  };
 
   // gardens on top of and clinging to the stacks
   for (const p of pts) {
     const top = p.y + p.H, rt = p.R * R_TOP;
-    put('tree', p.x, top - 2, p.z, p.R / 26 + 0.35);
+    // (stood on the dome's apex, or a small tree would be swallowed by the rock)
+    put('tree', p.x, lerp(top - 2, p.y + p.H * 1.012 - 3, K), p.z, lerp(p.R / 26 + 0.35, clamp(0.35 + p.R / 130, 0.45, 1.1), K));
     for (let i = 0; i < 4; i++) {
       const a = rng() * TAU, q = 0.25 + rng() * 0.5, r = q * rt;
-      put('garden', p.x + Math.cos(a) * r, p.y + p.H * (1 - 0.1 * q * q) - 3, p.z + Math.sin(a) * r, rt * randRange(rng, 0.07, 0.11));
+      const [x, y, z] = seat(p, a, 0.82 + 0.182 * Math.sqrt(1 - q * q), p.x + Math.cos(a) * r, p.y + p.H * (1 - 0.1 * q * q) - 3, p.z + Math.sin(a) * r, 0);
+      put('garden', x, y, z, capped(rt * randRange(rng, 0.07, 0.11), 0.6, 1.2));
     }
     for (let i = 0; i < 7; i++) {
       const t = randRange(rng, 0.2, 0.93), a = rng() * TAU, r = p.R * shape(t) * 0.97;
-      put('garden', p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r, randRange(rng, 0.5, 1.2) * Math.min(1.7, p.R / 24));
+      const [x, y, z] = seat(p, a, t, p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r);
+      put('garden', x, y, z, capped(randRange(rng, 0.5, 1.2) * Math.min(1.7, p.R / 24), 0.6, 1));
     }
     for (let i = 0; i < 9; i++) {
       const t = i < 6 ? randRange(rng, 0.84, 0.92) : randRange(rng, 0.45, 0.82), a = rng() * TAU, r = p.R * shape(t) * 1.04;
-      curtain(p.x + Math.cos(a) * r, p.y + p.H * t + 1, p.z + Math.sin(a) * r, randRange(rng, 0.8, 1.5), Math.PI / 2 - a, randRange(rng, 0.9, 2.0));
+      const [x, y, z] = seat(p, a, t, p.x + Math.cos(a) * r, p.y + p.H * t + 1, p.z + Math.sin(a) * r, 2);
+      curtain(x, y, z, randRange(rng, 0.8, 1.5) * shrink(0.65), Math.PI / 2 - a, randRange(rng, 0.9, 2.0));
+    }
+  }
+
+  for (const p of pts) {
+    // a crown of small trees and scrub, and more tufts down the flanks
+    for (let i = 0; i < many(Math.min(6, p.R / 14)); i++) {
+      const a = more() * TAU, q = Math.sqrt(more()) * 0.95;
+      const { x, y, z } = onSkin(p, a, 0.82 + 0.182 * Math.sqrt(1 - q * q));
+      if (p.R > 40 && i < 2) extra('tree', x, y, z, randRange(more, 0.35, 0.6));
+      else extra('garden', x, y - 1, z, randRange(more, 0.4, 0.85));
+    }
+    for (let i = 0; i < many(Math.min(7, p.R / 11)); i++) {
+      const t = randRange(more, 0.25, 0.92), a = more() * TAU;
+      if (i % 2) { const q = onSkin(p, a, t, 1); extra('garden', q.x, q.y, q.z, randRange(more, 0.3, 0.7)); }
+      else {
+        const s = randRange(more, 0.45, 0.8), q = onSkin(p, a, t, 2);
+        extra(more() < 0.5 ? 'curtain' : 'curtain2', q.x, q.y, q.z, s, s * randRange(more, 0.8, 1.6), Math.PI / 2 - q.out);
+      }
+    }
+  }
+
+  // the lower stacks keep a tuft of the same on top
+  for (const p of pts) {
+    if (p.kind === 'spire') continue;
+    for (let i = 0; i < many(Math.min(5, p.R / 8)); i++) {
+      const a = more() * TAU, u = Math.sqrt(more()) * 0.99;
+      const { x, y, z } = onSkin(p, a, 0.82 + 0.182 * Math.sqrt(1 - u * u), 1);
+      extra('garden', x, y - 1.5, z, randRange(more, 0.9, 1.8));
+    }
+  }
+
+  // The spires wear a thick cap of jungle and shaggy green shelves, all of it small,
+  // so the towers under it read as enormous.
+  for (const p of pts) {
+    if (p.kind !== 'spire') continue;
+    for (let i = 0; i < many(Math.min(105, p.R * p.R / 115)); i++) {
+      const a = more() * TAU, u = Math.sqrt(more()) * 0.995;
+      const { x, y, z } = onSkin(p, a, 0.82 + 0.182 * Math.sqrt(1 - u * u), 1.5);
+      if (i % 8 === 0) extra('tree', x, y - 1, z, randRange(more, 0.45, 0.8));
+      else extra('garden', x, y - 1.5, z, randRange(more, 1.1, 2.1));
+    }
+    // moss and vines spilling over the rim
+    for (let i = 0; i < many(p.R / 6); i++) {
+      const q = onSkin(p, more() * TAU, randRange(more, 0.86, 0.95), 3), s = randRange(more, 0.9, 1.6);
+      extra(i % 2 ? 'curtain' : 'curtain2', q.x, q.y + 2, q.z, s, s * randRange(more, 1.1, 2.3), Math.PI / 2 - q.out);
+    }
+    // a knot of it right on the summit, so no spire ends in a bare point
+    for (let i = 0; i < many(6); i++) {
+      const { x, y, z } = onSkin(p, more() * TAU, randRange(more, 0.975, 0.998), 1);
+      extra('garden', x, y - 2, z, randRange(more, 1.3, 2.2));
+    }
+    // the rock's own ledges sit a fifth of its height apart
+    for (let band = 1; band <= 3; band++) {
+      const level = (Math.PI / 2 + TAU * band) / 31;
+      for (let c = 0; c < many(p.R / 19); c++) {
+        const mid = more() * TAU;
+        for (let i = 0; i < 3; i++) {
+          const a = mid + (i - 1 + more() - 0.5) * 9 / p.R;
+          const t = level - onSkin(p, a, level).lump * 5 / 31 + 0.008 + (more() - 0.5) * 0.012;
+          const q = onSkin(p, a, t, 1.5);
+          if (i === 1 && c % 2 === 0) { const s = randRange(more, 0.6, 1); extra(band % 2 ? 'curtain' : 'curtain2', q.x, q.y + 1, q.z, s, s * randRange(more, 1, 2), Math.PI / 2 - q.out); }
+          extra('garden', q.x, q.y - 1, q.z, randRange(more, 0.75, 1.4));
+        }
+      }
     }
   }
 
   for (const p of pts) {
     if (p.kind !== 'spire') continue;
-    for (let i = 0; i < Math.round(p.H / 14); i++) {
+    for (let i = 0; i < many(p.H / 20); i++) {
+      const t = randRange(more, 0.08, 0.94), q = onSkin(p, more() * TAU, t, 1);
+      extra('garden', q.x, q.y, q.z, randRange(more, 0.4, 0.9));
+    }
+    for (let i = 0; i < Math.round(p.H0 / 14); i++) {
       const t = randRange(rng, 0.1, 0.9), a = rng() * TAU, r = p.R * shape(t);
-      if (i % 3 === 0) put('tree', p.x + Math.cos(a) * r * 0.95, p.y + p.H * t - 3, p.z + Math.sin(a) * r * 0.95, randRange(rng, 0.5, 0.95));
-      else if (i % 3 === 1) put('garden', p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r, randRange(rng, 0.9, 1.8));
-      else curtain(p.x + Math.cos(a) * r * 1.04, p.y + p.H * t, p.z + Math.sin(a) * r * 1.04, randRange(rng, 1.1, 2.0), Math.PI / 2 - a, randRange(rng, 1.2, 2.6));
+      const [x, y, z] = seat(p, a, t, p.x + Math.cos(a) * r, p.y + p.H * t, p.z + Math.sin(a) * r);
+      if (i % 3 === 0) put('tree', x, y - 3, z, randRange(rng, 0.5, 0.95) * shrink(0.65));
+      else if (i % 3 === 1) put('garden', x, y, z, randRange(rng, 0.9, 1.8) * shrink(0.55));
+      else curtain(x, y, z, randRange(rng, 1.1, 2.0) * shrink(0.6), Math.PI / 2 - a, randRange(rng, 1.2, 2.6) * shrink(0.8));
     }
   }
 
@@ -311,8 +419,8 @@ export function buildCrags(scene, flora) {
     for (let i = 0; i < 7; i++) {
       const o = randRange(rng, -0.75, 0.75), t = randRange(rng, 0.35, 0.95), side = (rng() < 0.5 ? -1 : 1) * b.T * shape(t);
       const x = b.x + sx * b.L * o * 0.8 + sz * side, z = b.z + sz * b.L * o * 0.8 - sx * side;
-      if (i < 3) put('garden', x, b.y + b.H * t, z, randRange(rng, 0.5, 1.1));
-      else curtain(x, b.y + b.H * t, z, randRange(rng, 0.7, 1.3), b.yaw + Math.PI / 2, randRange(rng, 0.9, 2.0));
+      if (i < 3) put('garden', x, b.y + b.H * t, z, randRange(rng, 0.5, 1.1) * shrink(0.65));
+      else curtain(x, b.y + b.H * t, z, randRange(rng, 0.7, 1.3) * shrink(0.7), b.yaw + Math.PI / 2, randRange(rng, 0.9, 2.0));
     }
   }
 
@@ -342,7 +450,10 @@ export function buildCrags(scene, flora) {
   }
   for (const g of GREAT_ARCHES) {
     const ya = Math.max(heightAt(g.x - g.dx, g.z - g.dz), WORLD.waterY - 3), yb = Math.max(heightAt(g.x + g.dx, g.z + g.dz), WORLD.waterY - 3);
-    arches.push({ ...g, ya, yb, rise: g.span * g.k, seed: arches.length });
+    let rise = g.span * g.k;
+    const higher = rise * lerp(1, 1.22, PASS4_TUNE.scale.hero);
+    if (Math.max(ya, yb) + higher + g.thick * 2 < skyFloor(g.x, g.z, g.span / 2)) rise = higher;
+    arches.push({ ...g, ya, yb, rise, seed: arches.length });
   }
   const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.75, 1.6, 1.3] });
   const archParts = new Map();
@@ -408,14 +519,27 @@ export function buildCrags(scene, flora) {
       const t = randRange(rng, 0.06, 0.94);
       point(t, q);
       const off = randRange(rng, -0.7, 0.7) * radius(t);
-      put('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, a.thick / (a.great ? 20 : 13) * randRange(rng, 0.6, 1.1));
+      put('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, capped(a.thick / (a.great ? 20 : 13) * randRange(rng, 0.6, 1.1), 0.6, 0.9));
+    }
+    for (let i = 0; i < many(moss * 0.6); i++) {
+      const t = randRange(more, 0.05, 0.95);
+      point(t, q);
+      const off = randRange(more, -0.85, 0.85) * radius(t);
+      extra('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, randRange(more, 0.35, 0.7));
     }
     const yaw = Math.atan2(-a.dz, a.dx);
     for (let i = 0; i < hang; i++) {
       const t = randRange(rng, 0.16, 0.84);
       point(t, q);
       const off = randRange(rng, -0.8, 0.8) * radius(t);
-      curtain(q.x + across.x * off, q.y - radius(t) * 0.6, q.z + across.z * off, randRange(rng, 0.7, 1.3) * long, yaw + randRange(rng, -0.4, 0.4), randRange(rng, 0.7, 1.7));
+      curtain(q.x + across.x * off, q.y - radius(t) * lerp(0.6, 0.8, K), q.z + across.z * off, randRange(rng, 0.7, 1.3) * long * shrink(0.6), yaw + randRange(rng, -0.4, 0.4), randRange(rng, 0.7, 1.7));
+    }
+    // many short hangers under the whole span: a fine fringe makes the arch look vast
+    for (let i = 0; i < many(hang * 1.4); i++) {
+      const t = randRange(more, 0.1, 0.9);
+      point(t, q);
+      const off = randRange(more, -0.85, 0.85) * radius(t), s = randRange(more, 0.55, 1) * (a.great ? 1.2 : 0.8);
+      extra(i % 2 ? 'curtain' : 'curtain2', q.x + across.x * off, q.y - radius(t) * 0.82, q.z + across.z * off, s, s * randRange(more, 1, 2.4), yaw + randRange(more, -0.5, 0.5));
     }
   }
 
@@ -423,7 +547,7 @@ export function buildCrags(scene, flora) {
   for (const t of flora.titanPts) {
     for (let i = 0; i < 7; i++) {
       const a = rng() * TAU, r = randRange(rng, 14, 44) * t.sc;
-      curtain(t.x + Math.cos(a) * r, t.h + t.sc * randRange(rng, 70, 98), t.z + Math.sin(a) * r, randRange(rng, 0.9, 1.6) * t.sc, rng() * TAU, randRange(rng, 0.8, 1.5));
+      curtain(t.x + Math.cos(a) * r, t.h + (t.sy || t.sc) * randRange(rng, 70, 98), t.z + Math.sin(a) * r, capped(randRange(rng, 0.9, 1.6) * t.sc, 0.7, 1.3), rng() * TAU, randRange(rng, 0.8, 1.5));
     }
   }
 
@@ -443,19 +567,30 @@ export function buildCrags(scene, flora) {
   for (let i = 0; i < T.length && slung < 130; i++) for (let j = i + 1; j < T.length && slung < 130; j++) {
     const A = T[i], B = T[j];
     if (Math.hypot(A.x - B.x, A.z - B.z) < 270 && rng() < 0.75) {
-      sling(new THREE.Vector3(A.x, A.h + A.sc * randRange(rng, 45, 80), A.z), new THREE.Vector3(B.x, B.h + B.sc * randRange(rng, 45, 80), B.z), 1.3);
+      sling(new THREE.Vector3(A.x, A.h + Math.min(A.sy || A.sc, 1.7) * randRange(rng, 45, 80), A.z), new THREE.Vector3(B.x, B.h + Math.min(B.sy || B.sc, 1.7) * randRange(rng, 45, 80), B.z), 1.3);
       slung++;
     }
   }
 
   // ---------- batch per region ----------
-  const geos = { curtain: curtainGeo(61), curtain2: curtainGeo(62), garden: gardenGeo(71), tree: topTreeGeo() };
+  const light = PASS4_TUNE.scale.ledge > 0;
+  const geos = light
+    ? { curtain: curtainGeo(61, 5, 1.5), curtain2: curtainGeo(62, 5, 1.5), garden: gardenGeo(71, 22, 2.75, 5), tree: topTreeGeo(58, 3.5) }
+    : { curtain: curtainGeo(61), curtain2: curtainGeo(62), garden: gardenGeo(71), tree: topTreeGeo() };
   const leafMat = foliageMaterial();
+  for (const e of extras) region(e.x, e.z);
+  const added = new Map();
+  for (const e of extras) {
+    const R = region(e.x, e.z), k = added.get(R) || { curtain: [], curtain2: [], garden: [], tree: [] };
+    k[e.kind].push(e); added.set(R, k);
+  }
   for (const R of regions.values()) {
     for (const kind in geos) {
-      const list = R[kind];
-      if (!list.length) continue;
+      const list = R[kind], plus = added.get(R)?.[kind] || [];
+      if (!list.length && !plus.length) continue;
       shuffle(list, rng);
+      // mixed together, so a lower quality setting thins both alike
+      if (plus.length) { list.push(...plus); shuffle(list, more); }
       const m = new THREE.InstancedMesh(geos[kind], leafMat, list.length);
       let lo = 1e9, hi = -1e9;
       list.forEach((it, i) => {

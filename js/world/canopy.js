@@ -2,12 +2,12 @@
 // some 50 m up, so there is a whole layer of sky to fly in beneath them.
 // Also the tall curling tendrils that stand above the forest roof.
 import * as THREE from 'three';
-import { WORLD, SITES, SPAWN } from '../config.js';
+import { WORLD, SITES, SPAWN, PASS4_TUNE } from '../config.js';
 import { heightAt, slopeAt, groveAt } from './terrain.js';
 import { riverDist, clearingAt, cliffSide, RING_PATH } from './kinglor.js';
 import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
-import { mulberry32, clamp, TAU } from '../utils/math.js';
+import { mulberry32, clamp, lerp, TAU } from '../utils/math.js';
 
 const G_ = 100;                       // planting grid
 const BUCKET = 500, SUPER = 1500;
@@ -146,7 +146,7 @@ const hsh = (i, j, k) => {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
-export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
+export function buildCanopy(scene, { titans = [], pillars = [], skyFloor = () => Infinity } = {}) {
   const half = WORLD.half;
   const group = new THREE.Group();
   scene.add(group);
@@ -179,6 +179,13 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
     return buckets.get(k);
   };
   const n = Math.floor(WORLD.size / G_);
+  const { forest: F, hero: H } = PASS4_TUNE.scale;
+  const nearRings = (x, z, r) => RING_PATH.some(([bx, bz], i) => {
+    if (!i) return false;
+    const [ax, az] = RING_PATH[i - 1], dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    return Math.hypot(x - ax - dx * t, z - az - dz * t) < r;
+  });
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = -half + (i + 0.5 + (hsh(i, j, 1) - 0.5) * 0.75) * G_;
     const z = -half + (j + 0.5 + (hsh(i, j, 2) - 0.5) * 0.75) * G_;
@@ -191,7 +198,14 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
     if (groveAt(x, z) < 0.4 || slopeAt(x, z) > 0.7 || blocked(x, z)) continue;
     const u = hsh(i, j, 4);
     const kind = u < 0.45 ? 0 : u < 0.72 ? 1 : 2;
-    const sc = 0.8 + hsh(i, j, 5) * 0.45 + (hsh(i, j, 6) > 0.95 ? 0.3 : 0);
+    // most stand a little lower than before; a few stand far above the rest
+    const u5 = hsh(i, j, 5), u6 = hsh(i, j, 6);
+    let sc = lerp(0.8 + u5 * 0.45, 0.72 + Math.pow(u5, 1.3) * 0.4, F);
+    if (u6 > 0.95) {
+      const giantSc = 1.5 + u5 * 0.25;
+      const hero = u6 > 0.955 && !nearRings(x, z, 100) && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 220 && h + giantSc * 190 < skyFloor(x, z, 80);
+      sc = lerp(sc + 0.3, hero ? giantSc : sc + 0.3, H);
+    }
     const c = hsh(i, j, 7) < 0.045 ? RARE[(hsh(i, j, 8) * RARE.length) | 0] : GREENS[(hsh(i, j, 8) * GREENS.length) | 0];
     const t = { x, z, y: h - 1, kind, sc, sy: sc * (0.92 + hsh(i, j, 11) * 0.2), rot: hsh(i, j, 10) * TAU, c, v: 0.84 + hsh(i, j, 9) * 0.3 };
     trees.push(t);
@@ -237,11 +251,11 @@ export function buildCanopy(scene, { titans = [], pillars = [] } = {}) {
   }
   function sphereFor(list, size) {
     let lo = 1e9, hi = -1e9;
-    for (const t of list) { lo = Math.min(lo, t.y); hi = Math.max(hi, t.y + 140); }
+    for (const t of list) { lo = Math.min(lo, t.y); hi = Math.max(hi, t.y + 90 * (t.sy || t.sc) + 30); }
     const cx = list.reduce((a, t) => a + t.x, 0) / list.length, cz = list.reduce((a, t) => a + t.z, 0) / list.length;
     let r = 0;
     for (const t of list) r = Math.max(r, Math.hypot(t.x - cx, t.z - cz));
-    return new THREE.Sphere(new THREE.Vector3(cx, (lo + hi) / 2, cz), Math.hypot(r + 80, (hi - lo) / 2));
+    return new THREE.Sphere(new THREE.Vector3(cx, (lo + hi) / 2, cz), Math.hypot(r + 100, (hi - lo) / 2));
   }
   function node(key, make) {
     let n = nodes.get(key);

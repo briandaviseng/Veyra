@@ -2,7 +2,7 @@
 // lit surface gets it: shade under the canopy, drifting cloud shadows, haze
 // that pools low, and warmth in the air toward the sun.
 import * as THREE from 'three';
-import { WORLD, PASS1_TUNE } from '../config.js';
+import { WORLD, PASS1_TUNE, PASS4_TUNE } from '../config.js';
 import { heightAt, groveAt, biomeAt } from './terrain.js';
 import { falls, CASCADES } from './plateau.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
@@ -77,7 +77,9 @@ export const AIR = {
   uAirWarm: { value: new Float32Array([1, 0.85, 0.6]) },  // colour of the air toward the sun
   uAirT: { value: new Float32Array([0, 0, 0, 0]) },       // time
   // mist height and strength; an array so one write reaches every material
-  uFogMist: { value: new Float32Array([PASS1_TUNE.fogHeight, PASS1_TUNE.fogDensity]) }
+  uFogMist: { value: new Float32Array([PASS1_TUNE.fogHeight, PASS1_TUNE.fogDensity]) },
+  // depth layering: thinning on high ground, sunward glow, how much mist keeps to the low ground
+  uAirDepth: { value: new Float32Array([PASS4_TUNE.depth.peaks, PASS4_TUNE.depth.sunward, PASS4_TUNE.depth.valley, 0]) }
 };
 for (const lib of Object.values(THREE.ShaderLib)) Object.assign(lib.uniforms, AIR);
 
@@ -86,14 +88,17 @@ export const AIR_GLSL = `
   uniform vec4 uAirSun, uAirT;
   uniform vec3 uAirWarm;
   uniform vec2 uFogMist;
-  // Ground mist: thickest low over water and fall pools, gone on high ground and floating rock.
+  uniform vec4 uAirDepth;
+  // Ground mist: thickest low over water, fall pools and gorges, gone on high ground and floating rock.
   float airMist(vec3 w, float dist){
-    float low = exp(-max(w.y - ${(WORLD.waterY + 4).toFixed(1)}, 0.0) / max(uFogMist.x, 1.0));
-    if (low < 0.004) return 0.0;
+    float rise = max(w.y - ${(WORLD.waterY + 4).toFixed(1)}, 0.0) / max(uFogMist.x, 1.0);
+    if (rise > 6.2) return 0.0;
     float pool = texture2D(uIsleMap, (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).b;
+    // over water and in gorges it stands a little taller, on dry ground it lies flatter
+    float low = exp(-rise * (1.0 + uAirDepth.z * mix(0.6, -0.1, pool)));
     float wisp = texture2D(uCloudMap, w.xz / 900.0 + uAirT.x * vec2(0.0021, 0.0009)).g;
     float reach = 1.0 - exp(-max(dist - 35.0, 0.0) * 0.0024);
-    return clamp(low * reach * mix(0.28, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
+    return clamp(low * reach * mix(0.28 - 0.18 * uAirDepth.z, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
   }
   float airShade(vec3 w){
     if (uAirSun.w <= 0.001) return 0.0;
@@ -153,19 +158,25 @@ THREE.ShaderChunk.fog_fragment = `
     gl_FragColor.rgb *= mix( vec3( 1.0 ), dark, airShade( vFogWorld ) );
   }
   #ifdef FOG_EXP2
-    float fogFactor = 1.0 - exp( - fogDensity * fogDensity * vFogDepth * vFogDepth );
+    // high ground keeps its shape: the even haze thins with altitude
+    float thick = fogDensity * ( 1.0 - 0.4 * uAirDepth.x * smoothstep( 80.0, 600.0, vFogWorld.y ) );
+    float fogFactor = 1.0 - exp( - thick * thick * vFogDepth * vFogDepth );
     fogFactor += airMist( vFogWorld, vFogDepth ) * ( 1.0 - fogFactor );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
   {
-    float toSun = pow( max( dot( normalize( vFogWorld - cameraPosition ), uAirSun.xyz ), 0.0 ), 3.5 );
+    float into = max( dot( normalize( vFogWorld - cameraPosition ), uAirSun.xyz ), 0.0 );
+    float toSun = pow( into, 3.5 );
     vec3 warm = uAirWarm;
     #ifdef TONE_MAPPING
       warm = pow( warm, vec3( 0.4545 ) );
     #endif
     vec3 air = mix( fogColor, warm, toSun * 0.7 * uAirSun.w );
     gl_FragColor.rgb = mix( gl_FragColor.rgb, air, fogFactor );
+    // light scattered in from the sun's side, so clearer air still glows
+    float scatter = pow( into, 5.0 ) * uAirSun.w * uAirDepth.y * ( 1.0 - exp( - vFogDepth * 0.0004 ) );
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, warm, scatter * 0.14 );
   }
 #endif`;
 
@@ -173,7 +184,7 @@ THREE.ShaderChunk.fog_fragment = `
 // B cover of the lower forest, A ground height.
 export function paintShade(discs, forestOf) {
   const cell = WORLD.size / MAP;
-  const wet = new Float32Array(ISLE * ISLE), per = MAP / ISLE;
+  const wet = new Float32Array(ISLE * ISLE), ground = new Float32Array(ISLE * ISLE), per = MAP / ISLE;
   for (let j = 0; j < MAP; j++) for (let i = 0; i < MAP; i++) {
     const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
     const h = heightAt(x, z), k = (j * MAP + i) * 4;
@@ -184,8 +195,9 @@ export function paintShade(discs, forestOf) {
     // water counts fully, ground just above it partly
     const w = ((j / per) | 0) * ISLE + ((i / per) | 0);
     wet[w] += Math.max(0, Math.min(1, (WORLD.waterY + 11 - h) / 10)) / (per * per);
+    ground[w] += Math.max(h, WORLD.waterY) / (per * per);
   }
-  paintMist(wet);
+  paintMist(wet, ground);
   for (const d of discs) {
     const cx = (d.x + WORLD.half) / cell - 0.5, cz = (d.z + WORLD.half) / cell - 0.5, r = d.r / cell;
     const reach = Math.ceil(r + 3);
@@ -202,9 +214,9 @@ export function paintShade(discs, forestOf) {
 }
 
 // Spread the wet ground out over its banks, then add the foot of every waterfall.
-function paintMist(wet) {
-  const R = 4, tmp = new Float32Array(ISLE * ISLE);
-  const blur = (src, dst, step, stride) => {
+function paintMist(wet, ground) {
+  const tmp = new Float32Array(ISLE * ISLE), around = new Float32Array(ISLE * ISLE);
+  const blur = (src, dst, step, stride, R) => {
     for (let a = 0; a < ISLE; a++) {
       let sum = 0;
       for (let b = -R; b < ISLE; b++) {
@@ -214,12 +226,18 @@ function paintMist(wet) {
       }
     }
   };
-  blur(wet, tmp, 1, ISLE); blur(tmp, wet, ISLE, 1);
+  blur(wet, tmp, 1, ISLE, 4); blur(tmp, wet, ISLE, 1, 4);
+  // the lie of the land for some 400 m around, to find the gorges
+  blur(ground, tmp, 1, ISLE, 12); blur(tmp, around, ISLE, 1, 12);
   const cell = WORLD.size / ISLE;
   const feet = falls().map(f => [f.pool.x, f.pool.z, f.pool.r * 2.2])
     .concat(CASCADES.map(c => [c.pool.x, c.pool.z, c.pool.r * 2.2]));
   for (let j = 0; j < ISLE; j++) for (let i = 0; i < ISLE; i++) {
     let v = Math.min(1, wet[j * ISLE + i] * 2.2);
+    // low ground walled in by higher ground holds mist even where it is dry
+    const g = ground[j * ISLE + i];
+    const gorge = smooth(14, 60, around[j * ISLE + i] - g) * smooth(190, 90, g);
+    v = Math.max(v, gorge * 0.85 * PASS4_TUNE.depth.valley);
     const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
     for (const [fx, fz, r] of feet) {
       const d = Math.hypot(x - fx, z - fz);
@@ -228,6 +246,15 @@ function paintMist(wet) {
     isleData[(j * ISLE + i) * 4 + 2] = v * 255;
   }
   isleMap.needsUpdate = true;
+}
+
+const smooth = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+// How readily mist gathers here (0..1): rivers, lakes, gorges and fall pools.
+export function mistAt(x, z) {
+  const cell = WORLD.size / ISLE;
+  const i = Math.max(0, Math.min(ISLE - 1, Math.floor((x + WORLD.half) / cell))), j = Math.max(0, Math.min(ISLE - 1, Math.floor((z + WORLD.half) / cell)));
+  return isleData[(j * ISLE + i) * 4 + 2] / 255;
 }
 
 export function updateAir(atmos, t) {

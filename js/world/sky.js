@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD } from '../config.js';
+import { WORLD, PASS4_TUNE } from '../config.js';
 import { State } from '../state.js';
 import { TEX } from '../utils/textures.js';
 import { cloudTex } from './haze.js';
@@ -173,7 +173,7 @@ export function buildSky(scene) {
       blendKeys(t);
       atmos.zenith.copy(kA.zen); atmos.horizon.copy(kA.hor); atmos.sunCol.copy(kA.sun);
       atmos.fogColor.copy(kA.fog);
-      atmos.fogDensity = 0.00024 - night * 0.00001;
+      atmos.fogDensity = (0.00024 - night * 0.00001) * PASS4_TUNE.depth.haze;
       atmos.exposure = 1 - night * 0.038;
       uniforms.uTime.value = elapsed;
       uniforms.uNight.value = night;

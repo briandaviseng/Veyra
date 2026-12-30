@@ -1,7 +1,7 @@
 // Draws the tablelands: blocky layered rock faces hung with growth, and the
 // broad falls that pour off them and off the great northern cliff.
 import * as THREE from 'three';
-import { WORLD, PASS2_TUNE } from '../config.js';
+import { WORLD, PASS2_TUNE, PASS4_TUNE } from '../config.js';
 import { heightAt } from './terrain.js';
 import { boundaryZ } from './kinglor.js';
 import { FACE, TIERS, edgeDist, topAt, falls, CASCADES } from './plateau.js';
@@ -103,6 +103,10 @@ export function buildCliffs(scene) {
   const tint = () => rng() < 0.05 ? accents[rng() * 3 | 0] : greens[rng() * greens.length | 0];
   const put = (kind, x, y, z, sx, sy = sx, yaw = rng() * TAU) => region(x, z)[kind].push({ x, y, z, sx, sy, yaw, c: tint() });
 
+  const K = PASS4_TUNE.scale.ledge, shrink = (f) => lerp(1, f, K);
+  const more = mulberry32(2818), extras = [];
+  const extra = (kind, x, y, z, sx, sy = sx, yaw = more() * TAU) => extras.push({ kind, x, y, z, sx, sy, yaw, c: greens[more() * greens.length | 0] });
+
   // ---------- the faces ----------
   const bounds = { x0: -6600, x1: 6600, z0: -7600, z1: -600 };
   let faceMetres = 0;
@@ -177,19 +181,39 @@ export function buildCliffs(scene) {
         const c = cols[i], h = c.top - c.foot;
         if (h < 22 || c.fall) continue;
         const u = rng();
-        if (i % 2 === 0 && u < 0.85) put(rng() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * 16, c.top + 1, c.z + c.nz * 16, randRange(rng, 0.9, 1.8), randRange(rng, 1.4, Math.min(5, h / 26)), Math.PI / 2 - Math.atan2(c.nx, c.nz));
-        if (i % 3 === 0) put('garden', c.x - c.nx * 2, c.top - 3, c.z - c.nz * 2, randRange(rng, 1.0, 2.2));
-        if (i % 4 === 1) put('tree', c.x - c.nx * randRange(rng, 16, 44), c.top - 2, c.z - c.nz * randRange(rng, 16, 44), randRange(rng, 0.8, 1.7));
+        if (i % 2 === 0 && u < 0.85) put(rng() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * 16, c.top + 1, c.z + c.nz * 16, randRange(rng, 0.9, 1.8) * shrink(0.65), randRange(rng, 1.4, Math.min(5, h / 26)) * shrink(0.85), Math.PI / 2 - Math.atan2(c.nx, c.nz));
+        if (i % 3 === 0) put('garden', c.x - c.nx * 2, c.top - 3, c.z - c.nz * 2, randRange(rng, 1.0, 2.2) * shrink(0.6));
+        if (i % 4 === 1) put('tree', c.x - c.nx * randRange(rng, 16, 44), c.top - 2, c.z - c.nz * randRange(rng, 16, 44), randRange(rng, 0.8, 1.7) * shrink(0.58));
         if (rng() < h / 520) {
           const t = randRange(rng, 0.25, 0.8), y = lerp(c.top, c.foot, t);
-          put('garden', c.x + c.nx * 12, y, c.z + c.nz * 12, randRange(rng, 0.8, 1.9));
-          if (rng() < 0.5) put('curtain', c.x + c.nx * 22, y + 3, c.z + c.nz * 22, randRange(rng, 0.8, 1.4), randRange(rng, 1, 2.4), Math.PI / 2 - Math.atan2(c.nx, c.nz));
+          put('garden', c.x + c.nx * 12, y, c.z + c.nz * 12, randRange(rng, 0.8, 1.9) * shrink(0.6));
+          if (rng() < 0.5) put('curtain', c.x + c.nx * 22, y + 3, c.z + c.nz * 22, randRange(rng, 0.8, 1.4) * shrink(0.65), randRange(rng, 1, 2.4) * shrink(0.75), Math.PI / 2 - Math.atan2(c.nx, c.nz));
+        }
+        // small growth between: a ragged fringe along the lip and tufts on the ledges
+        if (more() < 0.32 * K) extra('garden', c.x + c.nx * randRange(more, -2, 9), c.top - randRange(more, 1, 8), c.z + c.nz * randRange(more, -2, 9), randRange(more, 0.4, 0.9));
+        if (i % 8 === 3 && more() < K) { const back = randRange(more, 8, 30); extra('tree', c.x - c.nx * back, c.top - 2, c.z - c.nz * back, randRange(more, 0.3, 0.6)); }
+        // thin vines and tufts all over the face, seated where the stone stands out
+        const proud = (t) => fbm(noise, c.x * 0.021 + 40, c.z * 0.021, 2) * 20 + t * t * t * 24 + 8;
+        const out = Math.PI / 2 - Math.atan2(c.nx, c.nz);
+        if (more() < 0.45 * K) { const s = randRange(more, 0.4, 0.8), d = proud(0) + randRange(more, 4, 9); extra(more() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * d, c.top + 1, c.z + c.nz * d, s, s * randRange(more, 1.5, Math.max(2, h / 24)), out); }
+        for (let k = Math.floor(more() + K * h / 150); k > 0; k--) {
+          const t = randRange(more, 0.12, 0.85), y = lerp(c.top, c.foot, t), d = proud(t), s = randRange(more, 0.4, 0.9), side = (more() - 0.5) * STEP;
+          const x = c.x + c.nx * d - c.nz * side, z = c.z + c.nz * d + c.nx * side;
+          extra('garden', x, y, z, s);
+          if (more() < 0.4) extra(more() < 0.5 ? 'curtain' : 'curtain2', x + c.nx * 3, y + 2, z + c.nz * 3, s, s * randRange(more, 1, 2.6), out);
         }
       }
     }
   }
 
-  const geos = { curtain: curtainGeo(63), curtain2: curtainGeo(64), garden: gardenGeo(73), tree: topTreeGeo() };
+  const geos = K > 0
+    ? { curtain: curtainGeo(63, 5, 1.5), curtain2: curtainGeo(64, 5, 1.5), garden: gardenGeo(73, 22, 2.75, 5), tree: topTreeGeo(58, 3.5) }
+    : { curtain: curtainGeo(63), curtain2: curtainGeo(64), garden: gardenGeo(73), tree: topTreeGeo() };
+  const added = new Map();
+  for (const e of extras) {
+    const R = region(e.x, e.z), k = added.get(R) || { curtain: [], curtain2: [], garden: [], tree: [] };
+    k[e.kind].push(e); added.set(R, k);
+  }
   const leafMat = foliageMaterial();
   const dummy = new THREE.Object3D(), col = new THREE.Color();
   for (const R of regions.values()) {
@@ -206,9 +230,10 @@ export function buildCliffs(scene) {
     }
     R.pos = R.col = R.idx = null;
     for (const kind in geos) {
-      const list = R[kind];
-      if (!list.length) continue;
+      const list = R[kind], plus = added.get(R)?.[kind] || [];
+      if (!list.length && !plus.length) continue;
       shuffle(list, rng);
+      if (plus.length) { list.push(...plus); shuffle(list, more); }
       const m = new THREE.InstancedMesh(geos[kind], leafMat, list.length);
       let lo = 1e9, hi = -1e9;
       list.forEach((it, i) => {

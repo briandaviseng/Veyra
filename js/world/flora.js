@@ -1,10 +1,11 @@
 // Landmarks of the living world: titans, spirit trees, spirit seeds — plus the
 // streamed forest that fills everything between them.
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, FLORA, PASS3_TUNE } from '../config.js';
+import { WORLD, SITES, BIOMES, FLORA, SPAWN, PASS3_TUNE, PASS4_TUNE } from '../config.js';
 import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
-import { mulberry32, randRange, TAU } from '../utils/math.js';
+import { mulberry32, randRange, clamp, lerp, TAU } from '../utils/math.js';
+import { RING_PATH } from './kinglor.js';
 import { Bus } from '../state.js';
 import { Geo, FOL, CELL, crown, strand, foliageMaterial, foliageAtlas, bio, setBio } from './foliage.js';
 import { buildForest } from './forest.js';
@@ -15,7 +16,10 @@ const dummy = new THREE.Object3D();
 // Titan archetype. Trunk radius profile is shared verbatim with its collider.
 const TITAN_R_TOP = 0.32, TITAN_R_SPAN = 0.95, TITAN_R_CURVE = 2.3;
 const BARK = [0.36, 0.29, 0.22];
-function titan(seed, variant, near) {
+// A hero titan is drawn far larger, so it gets more limbs and finer leaves:
+// scaled up, its foliage still reads at the size of everything else's.
+function titan(seed, variant, near, hero = false) {
+  const dense = hero ? 1.45 : 1, fine = hero ? 0.76 : 1, limbs = hero ? 10 : 7;
   const rng = mulberry32(seed);
   const Ht = 100, baseR = 10 + variant * 2.5;
   const G = new Geo();
@@ -34,13 +38,13 @@ function titan(seed, variant, near) {
     G.tube([[c * baseR * 0.4, 17, s * baseR * 0.4], [c * (baseR + len * 0.35), 4, s * (baseR + len * 0.35)], [c * (baseR + len * 0.8), -4, s * (baseR + len * 0.8)]], [3.6, 2.2, 0.7], 4, BARK);
   }
   const tips = [];
-  for (let i = 0; i < 7; i++) {                       // limbs carrying their own crowns
-    const a = (i / 7) * TAU + rng() * 0.5, y = Ht * (0.48 + rng() * 0.34), len = 34 + rng() * 28;
+  for (let i = 0; i < limbs; i++) {                   // limbs carrying their own crowns
+    const a = (i / limbs) * TAU + rng() * 0.5, y = Ht * (0.48 + rng() * 0.34), len = 34 + rng() * 28;
     const c = Math.cos(a), s = Math.sin(a);
     const tip = [c * len * 0.9, y + len * (0.32 + rng() * 0.2), s * len * 0.9];
     G.tube([[c * 3, y, s * 3], [c * len * 0.5, y + len * 0.12, s * len * 0.5], tip], [2.8, 1.9, 0.8], near ? 6 : 4, BARK);
     tips.push(tip);
-    crown(G, rng, { c: tip, rx: 18 + rng() * 7, ry: 9 + rng() * 3, n: Math.round(52 * leafN), size: 4.8 * big, under: 0.3, sway: 0.5, glowEvery: near ? 17 : 0 });
+    crown(G, rng, { c: tip, rx: 18 + rng() * 7, ry: 9 + rng() * 3, n: Math.round(52 * leafN * dense), size: 4.8 * big * fine, under: 0.3, sway: 0.5, glowEvery: near ? 17 : 0 });
     if (near) for (let k = 0; k < 7; k++) {
       const u = 0.35 + rng() * 0.65, r = len * 0.9 * u;
       strand(G, [c * r + (rng() - 0.5) * 8, y + (tip[1] - y) * u * u - 1, s * r + (rng() - 0.5) * 8], 12 + rng() * 30, 2.2, { v: 0.6, sway: 1.4, glow: k === 0 ? 0.25 : 0 });
@@ -48,14 +52,14 @@ function titan(seed, variant, near) {
   }
   for (let i = 0; i < 5; i++) {
     const a = (i / 4) * TAU + rng(), r = i < 4 ? 17 : 0;
-    crown(G, rng, { c: [Math.cos(a) * r, Ht + 2 + rng() * 9 + (i === 4 ? 12 : 0), Math.sin(a) * r], rx: 24 + rng() * 8, ry: 13 + rng() * 4, n: Math.round(70 * leafN), size: 5.6 * big, under: 0.35, sway: 0.6, glowEvery: near ? 17 : 0 });
+    crown(G, rng, { c: [Math.cos(a) * r, Ht + 2 + rng() * 9 + (i === 4 ? 12 : 0), Math.sin(a) * r], rx: 24 + rng() * 8, ry: 13 + rng() * 4, n: Math.round(70 * leafN * dense), size: 5.6 * big * fine, under: 0.35, sway: 0.6, glowEvery: near ? 17 : 0 });
   }
   if (near) {
     const r2 = mulberry32(seed + 900);
     G.layer();
     for (const [x, y, z] of tips) {
-      crown(G, r2, { c: [x * 0.86, y - 9, z * 0.86], rx: 13, ry: 4, n: 14, size: 4.2, under: 0.5, sway: 0.5, shade: 0.62 });
-      crown(G, r2, { c: [x + (r2() - 0.5) * 14, y + 8, z + (r2() - 0.5) * 14], rx: 10, ry: 3.5, n: 12, size: 3.4, under: 0.1, sway: 0.6, shade: 1.3 });
+      crown(G, r2, { c: [x * 0.86, y - 9, z * 0.86], rx: 13, ry: 4, n: Math.round(14 * dense), size: 4.2 * fine, under: 0.5, sway: 0.5, shade: 0.62 });
+      crown(G, r2, { c: [x + (r2() - 0.5) * 14, y + 8, z + (r2() - 0.5) * 14], rx: 10, ry: 3.5, n: Math.round(12 * dense), size: 3.4 * fine, under: 0.1, sway: 0.6, shade: 1.3 });
       for (let i = 0; i < 4; i++) {
         const a = r2() * TAU, q = 4 + r2() * 14;
         strand(G, [x + Math.cos(a) * q, y - 5, z + Math.sin(a) * q], 20 + r2() * 34, 1.1, { v: 0.5 + r2() * 0.3, sway: 1.7, glow: i === 0 && r2() < 0.4 ? 0.5 : 0 });
@@ -65,7 +69,7 @@ function titan(seed, variant, near) {
   return { geo: G.build(), baseR, Ht };
 }
 
-export async function buildFlora(scene, onProgress, yieldFrame) {
+export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () => Infinity) {
   const rng = mulberry32(4242);
   const group = new THREE.Group();
   scene.add(group);
@@ -96,57 +100,6 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
     if (SITES.trees.some(s => Math.hypot(x - s.x, z - s.z) < 130) || SITES.bases.some(s => Math.hypot(x - s.x, z - s.z) < 170)) continue;
     titanPts.push({ x, z, h, b, v: titanPts.length % 3, sc: randRange(rng, 1.05, 1.7), rot: rng() * TAU });
   }
-  const mat = foliageMaterial();
-  const TINT = [0x46d080, 0x2cbc94, 0x66dc64, 0xb496f6, 0xf47cc4, 0x34ccb4].map(c => new THREE.Color(c));
-  const archetypes = [0, 1, 2].map(v => ({ near: titan(11 + v * 11, v, true), far: titan(11 + v * 11, v, false) }));
-  const lodSets = archetypes.map((A, v) => {
-    const list = titanPts.filter(p => p.v === v);
-    const make = (geo, shadow) => {
-      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
-      m.frustumCulled = false; m.castShadow = shadow; m.count = 0;
-      const c = new THREE.Color();
-      for (let i = 0; i < list.length; i++) m.setColorAt(i, c);
-      group.add(m);
-      return m;
-    };
-    return { list, near: make(A.near.geo, true), far: make(A.far.geo, false) };
-  });
-  const lastSort = new THREE.Vector2(1e9, 1e9);
-  let nearRange = 720;
-  function sortTitans(p) {
-    if (Math.hypot(p.x - lastSort.x, p.z - lastSort.y) < 90) return;
-    lastSort.set(p.x, p.z);
-    for (const set of lodSets) {
-      let n = 0, f = 0;
-      for (const t of set.list) {
-        const d = Math.hypot(t.x - p.x, t.z - p.z);
-        if (d > 6000) continue;
-        const m = d < nearRange ? set.near : set.far;
-        const i = d < nearRange ? n++ : f++;
-        dummy.position.set(t.x, t.h - 2, t.z);
-        dummy.rotation.set(0, t.rot, 0);
-        dummy.scale.setScalar(t.sc);
-        dummy.updateMatrix();
-        m.setMatrixAt(i, dummy.matrix);
-        m.setColorAt(i, TINT[t.b === 3 ? 3 : t.b === 7 ? 4 : t.b === 6 ? 5 : (t.x * 7 & 1023) % 3]);
-      }
-      set.near.count = n; set.far.count = f;
-      for (const m of [set.near, set.far]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
-    }
-  }
-  // Solid trunk, ground to crown, radius matching the drawn trunk.
-  for (const p of titanPts) {
-    const A = archetypes[p.v].near, R = A.baseR * p.sc;
-    colliders.push({
-      kind: 'cyl', x: p.x, z: p.z,
-      y0: p.h - 4, y1: p.h + A.Ht * p.sc,
-      rBase: R * (TITAN_R_TOP + TITAN_R_SPAN), rTop: R * TITAN_R_TOP, curve: TITAN_R_CURVE
-    });
-    giants.push({ x: p.x, z: p.z, top: p.h + 100 * p.sc });
-  }
-  await yieldFrame(); onProgress(0.25);
-
-  const forest = buildForest(group, titanPts);
   await yieldFrame(); onProgress(0.4);
 
   // ---------- Spirit trees ----------
@@ -304,6 +257,85 @@ export async function buildFlora(scene, onProgress, yieldFrame) {
   group.add(seedMesh);
   const seeds = seedPts.map(p => ({ pos: new THREE.Vector3(p.x, Math.max(p.h, WORLD.waterY) + randRange(rng, 6, 30), p.z), base: null, active: true, respawn: 0, phase: rng() * TAU }));
   seeds.forEach(s => s.base = s.pos.clone());
+
+  // ---------- hero titans: about one in eleven stands far above the rest ----------
+  // Chosen last, so none swallows a ring, a seed, a spirit tree or a camp, or
+  // runs up into the floating rock.
+  const H = PASS4_TUNE.scale.hero;
+  const ringGap = (x, z) => RING_PATH.slice(1).reduce((low, [bx, bz], i) => {
+    const [ax, az] = RING_PATH[i], dx = bx - ax, dz = bz - az;
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    return Math.min(low, Math.hypot(x - ax - dx * t, z - az - dz * t));
+  }, Infinity);
+  titanPts.forEach((p, i) => {
+    p.sy = p.sc;
+    if (!(H > 0) || i % 11 !== 2) return;
+    const u = (i * 0.618) % 1, w = (i * 0.381) % 1;
+    const sc = lerp(p.sc, 1.6 + u * 0.3, H), sy = lerp(p.sc, 2.05 + w * 0.45, H);
+    const trunk = 12.5 * sc * (TITAN_R_TOP + TITAN_R_SPAN), top = p.h + 125 * sy;
+    const clear = (x, z, r) => Math.hypot(x - p.x, z - p.z) > r;
+    if (ringGap(p.x, p.z) < trunk + 90 || !clear(SPAWN.x, SPAWN.z, 320)) return;
+    if (!SITES.trees.every(s => clear(s.x, s.z, 270)) || !SITES.bases.every(s => clear(s.x, s.z, 270))) return;
+    if (seedPts.some(s => !clear(s.x, s.z, trunk + 12) && Math.max(s.h, WORLD.waterY) < top)) return;
+    if (top + 20 > skyFloor(p.x, p.z, 70 * sc)) return;
+    p.sc = sc; p.sy = sy; p.v = 3; p.hero = true;
+  });
+
+  const mat = foliageMaterial();
+  const TINT = [0x46d080, 0x2cbc94, 0x66dc64, 0xb496f6, 0xf47cc4, 0x34ccb4].map(c => new THREE.Color(c));
+  const archetypes = [0, 1, 2].map(v => ({ near: titan(11 + v * 11, v, true), far: titan(11 + v * 11, v, false) }));
+  archetypes.push({ near: titan(44, 1, true, true), far: titan(44, 1, false, true) });      // v 3: heroes
+  const lodSets = archetypes.map((A, v) => {
+    const list = titanPts.filter(p => p.v === v);
+    const make = (geo, shadow) => {
+      const m = new THREE.InstancedMesh(geo, mat, Math.max(1, list.length));
+      m.frustumCulled = false; m.castShadow = shadow; m.count = 0;
+      const c = new THREE.Color();
+      for (let i = 0; i < Math.max(1, list.length); i++) m.setColorAt(i, c);
+      group.add(m);
+      return m;
+    };
+    return { list, near: make(A.near.geo, true), far: make(A.far.geo, false) };
+  });
+  const lastSort = new THREE.Vector2(1e9, 1e9);
+  let nearRange = 720;
+  function sortTitans(p) {
+    if (Math.hypot(p.x - lastSort.x, p.z - lastSort.y) < 90) return;
+    lastSort.set(p.x, p.z);
+    for (const set of lodSets) {
+      let n = 0, f = 0;
+      for (const t of set.list) {
+        const d = Math.hypot(t.x - p.x, t.z - p.z);
+        // heroes are landmarks: they hold their detail longer and show from farther off
+        if (d > (t.hero ? 9000 : 6000)) continue;
+        const close = d < nearRange * (t.hero ? 1.35 : 1);
+        const m = close ? set.near : set.far;
+        const i = close ? n++ : f++;
+        dummy.position.set(t.x, t.h - 2, t.z);
+        dummy.rotation.set(0, t.rot, 0);
+        dummy.scale.set(t.sc, t.sy, t.sc);
+        dummy.updateMatrix();
+        m.setMatrixAt(i, dummy.matrix);
+        m.setColorAt(i, TINT[t.b === 3 ? 3 : t.b === 7 ? 4 : t.b === 6 ? 5 : (t.x * 7 & 1023) % 3]);
+      }
+      set.near.count = n; set.far.count = f;
+      for (const m of [set.near, set.far]) { m.instanceMatrix.needsUpdate = true; m.instanceColor.needsUpdate = true; }
+    }
+  }
+  // Solid trunk, ground to crown, radius matching the drawn trunk.
+  const trunks = [];
+  for (const p of titanPts) {
+    const A = archetypes[p.v].near, R = A.baseR * p.sc;
+    trunks.push({
+      kind: 'cyl', x: p.x, z: p.z,
+      y0: p.h - 4, y1: p.h + A.Ht * p.sy,
+      rBase: R * (TITAN_R_TOP + TITAN_R_SPAN), rTop: R * TITAN_R_TOP, curve: TITAN_R_CURVE
+    });
+    giants.push({ x: p.x, z: p.z, top: p.h + 100 * p.sy });
+  }
+  colliders.unshift(...trunks);
+  const forest = buildForest(group, titanPts);
+  await yieldFrame(); onProgress(0.93);
 
   const fill = new THREE.Color();
   let elapsed = 0, motion = 1;
