@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WORLD, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX, RING_COUNT, SPAWN } from '../config.js';
+import { WORLD, STRETCH, SITES, FLIGHT, ARROWS, DIFF, SCORE, XP, riverX, RING_COUNT, SPAWN } from '../config.js';
 import { RING_PATH } from '../world/kinglor.js';
 import { State, Bus, addXP, setMode, saveGame, markSave, surgeDur } from '../state.js';
 import { heightAt } from '../world/terrain.js';
@@ -84,8 +84,10 @@ export class Gameplay {
       const x = a[0] + (b[0] - a[0]) * f, z = a[1] + (b[1] - a[1]) * f;
       const y = Math.max(WORLD.waterY, heightAt(x, z)) + 24 + (Math.sin(i * 0.9) * 0.5 + 0.5) * 26;
       const yaw = Math.atan2(b[0] - a[0], b[1] - a[1]);
-      this.rings.push({ pos: new THREE.Vector3(x, y, z), phase: i * 0.7, yaw });
-      dummy.position.set(x, y, z);
+      const pos = new THREE.Vector3(x, y, z);
+      this.freeOfRock(pos);
+      this.rings.push({ pos, phase: i * 0.7, yaw });
+      dummy.position.copy(pos);
       dummy.rotation.set(0, yaw, 0);
       dummy.updateMatrix();
       this.ringMesh.setMatrixAt(i, dummy.matrix);
@@ -94,6 +96,8 @@ export class Gameplay {
     this.ringMesh.instanceMatrix.needsUpdate = true;
     this.ringMesh.instanceColor.needsUpdate = true;
     this.ringDummy = dummy;
+    // nothing to be collected may sit inside the scenery
+    for (const s of this.world.flora.seeds.list) { this.freeOfRock(s.base); s.pos.copy(s.base); }
 
     Bus.on('player-hit', (d) => this.damage(d.dmg, d.from));
     Bus.on('enemy-killed', (d) => this.onKill(d));
@@ -126,6 +130,16 @@ export class Gameplay {
   }
 
   // Solid trunks (tapered cylinders) and island silhouettes.
+  // ease a ring or a seed out of anything solid it happens to have been set into
+  freeOfRock(pos) {
+    for (let i = 0; i < 120; i++) {
+      const x = pos.x, y = pos.y, z = pos.z;
+      this.resolveColliders(pos, false);
+      pos.y = Math.max(pos.y, Math.max(heightAt(pos.x, pos.z), WORLD.waterY) + 6);
+      if (Math.hypot(pos.x - x, pos.y - y, pos.z - z) < 0.01) break;
+    }
+  }
+
   resolveColliders(pos, isCamera) {
     const bx = pos.x, by = pos.y, bz = pos.z;
     this.world.canopy.collide(pos, isCamera ? 2 : PAD);
@@ -763,7 +777,7 @@ export class Gameplay {
       T.idx++;
       if (T.idx >= RING_COUNT) {
         T.active = false;
-        const bonus = SCORE.trial + Math.max(0, Math.round((600 - T.t) * 3));
+        const bonus = SCORE.trial + Math.max(0, Math.round((600 * STRETCH - T.t) * 3));      // the course is longer
         State.score += bonus;
         addXP(XP.trial);
         const isBest = State.bestTrial === 0 || T.t < State.bestTrial;
