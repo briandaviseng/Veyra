@@ -1,8 +1,8 @@
 // Landmarks of the living world: titans, spirit trees, spirit seeds — plus the
 // streamed forest that fills everything between them.
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, FLORA, SPAWN, PASS3_TUNE, PASS4_TUNE } from '../config.js';
-import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
+import { WORLD, STRETCH, SITES, BIOMES, FLORA, SPAWN, PASS3_TUNE, PASS4_TUNE } from '../config.js';
+import { heightAt, slopeAt, groveAt, biomeAt, openAt, patchNoise } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, clamp, lerp, TAU } from '../utils/math.js';
 import { RING_PATH } from './kinglor.js';
@@ -80,7 +80,10 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
   const titanPts = [];
   const half = WORLD.half;
   // a few hometrees standing in view of the first take-off
-  for (const [cx, cz, sc] of [[-330, -1010, 1.25], [470, -760, 1.5], [-520, -350, 1.15], [260, 90, 1.4]]) {
+  // (plan metres: the last four stand close about the take-off itself)
+  for (const [px, pz, sc] of [[-330, -1010, 1.25], [470, -760, 1.5], [-520, -350, 1.15], [260, 90, 1.4],
+    [-1096, -1567, 1.16], [-336, -2009, 1.39], [-580, -2464, 1.63], [-1149, -2466, 1.75]]) {
+    const cx = px * STRETCH, cz = pz * STRETCH;
     for (let i = 0; i < 60; i++) {
       const x = cx + Math.cos(i * 2.4) * i * 3, z = cz + Math.sin(i * 2.4) * i * 3, h = heightAt(x, z);
       if (h < WORLD.waterY + 3 || h > 220 || slopeAt(x, z) > 0.55) continue;
@@ -88,14 +91,18 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
       break;
     }
   }
-  for (let guard = 0; titanPts.length < FLORA.giants && guard < 400000; guard++) {
+  const homeCount = titanPts.length;
+  // a few more than asked for: the heroes clear their own ground afterwards
+  for (let guard = 0; titanPts.length < FLORA.giants + 44 && guard < 600000; guard++) {
     const x = randRange(rng, -half + 900, half - 900), z = randRange(rng, -half + 900, half - 900);
     const h = heightAt(x, z);
     if (h < WORLD.waterY + 3 || h > 220 || slopeAt(x, z) > 0.55) continue;
     const b = biomeAt(x, z);
     if (!(b === 0 || b === 3 || b === 6 || b === 7)) continue;
     if (groveAt(x, z) < 0.4) continue;
-    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 180 * 180)) continue;
+    // separate stands with open country between them
+    if (openAt(x, z) > 0.45 || patchNoise(x, z, 1400, 77) < 0.3) continue;
+    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 205 * 205)) continue;
     if (nearWall(x, z, 70) || inFall(x, z, 60) || GREAT_TREES.some(t => Math.hypot(x - t.x, z - t.z) < 440)) continue;
     if (SITES.trees.some(s => Math.hypot(x - s.x, z - s.z) < 130) || SITES.bases.some(s => Math.hypot(x - s.x, z - s.z) < 170)) continue;
     titanPts.push({ x, z, h, b, v: titanPts.length % 3, sc: randRange(rng, 1.05, 1.7), rot: rng() * TAU });
@@ -258,28 +265,43 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
   const seeds = seedPts.map(p => ({ pos: new THREE.Vector3(p.x, Math.max(p.h, WORLD.waterY) + randRange(rng, 6, 30), p.z), base: null, active: true, respawn: 0, phase: rng() * TAU }));
   seeds.forEach(s => s.base = s.pos.clone());
 
-  // ---------- hero titans: about one in eleven stands far above the rest ----------
-  // Chosen last, so none swallows a ring, a seed, a spirit tree or a camp, or
-  // runs up into the floating rock.
+  // ---------- hero titans: a few stand far above the rest ----------
+  // Chosen last, well apart, so none swallows a ring, a seed, a spirit tree or a
+  // camp, or runs up into the floating rock.
   const H = PASS4_TUNE.scale.hero;
   const ringGap = (x, z) => RING_PATH.slice(1).reduce((low, [bx, bz], i) => {
     const [ax, az] = RING_PATH[i], dx = bx - ax, dz = bz - az;
     const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
     return Math.min(low, Math.hypot(x - ax - dx * t, z - az - dz * t));
   }, Infinity);
-  titanPts.forEach((p, i) => {
-    p.sy = p.sc;
-    if (!(H > 0) || i % 11 !== 2) return;
+  for (const p of titanPts) p.sy = p.sc;
+  const heroes = [];
+  const order = titanPts.map((p, i) => i).slice(homeCount).sort((a, b) => (a * 0.618) % 1 - (b * 0.618) % 1);
+  for (const i of order) {
+    if (!(H > 0) || heroes.length >= 34) break;
+    const p = titanPts[i];
+    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 850)) continue;
     const u = (i * 0.618) % 1, w = (i * 0.381) % 1;
-    const sc = lerp(p.sc, 1.6 + u * 0.3, H), sy = lerp(p.sc, 2.05 + w * 0.45, H);
+    const sc = lerp(p.sc, 1.9 + u * 0.35, H), sy = lerp(p.sc, 2.65 + w * 0.6, H);
     const trunk = 12.5 * sc * (TITAN_R_TOP + TITAN_R_SPAN), top = p.h + 125 * sy;
     const clear = (x, z, r) => Math.hypot(x - p.x, z - p.z) > r;
-    if (ringGap(p.x, p.z) < trunk + 90 || !clear(SPAWN.x, SPAWN.z, 320)) return;
-    if (!SITES.trees.every(s => clear(s.x, s.z, 270)) || !SITES.bases.every(s => clear(s.x, s.z, 270))) return;
-    if (seedPts.some(s => !clear(s.x, s.z, trunk + 12) && Math.max(s.h, WORLD.waterY) < top)) return;
-    if (top + 20 > skyFloor(p.x, p.z, 70 * sc)) return;
+    if (ringGap(p.x, p.z) < trunk + 90 || !clear(SPAWN.x, SPAWN.z, 420)) continue;
+    if (!SITES.trees.every(s => clear(s.x, s.z, 300)) || !SITES.bases.every(s => clear(s.x, s.z, 300))) continue;
+    if (seedPts.some(s => !clear(s.x, s.z, trunk + 12) && Math.max(s.h, WORLD.waterY) < top)) continue;
+    if (top + 20 > skyFloor(p.x, p.z, 70 * sc)) continue;
     p.sc = sc; p.sy = sy; p.v = 3; p.hero = true;
+    heroes.push(p);
+  }
+  // each hero gets its own ground, and the rest stand lower so it can tower
+  const lower = lerp(1, 0.84, H);
+  const kept = titanPts.filter((p, i) => {
+    if (i < homeCount || p.hero) return true;
+    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 340)) return false;
+    p.sc *= lower; p.sy = p.sc;
+    return true;
   });
+  titanPts.length = 0;
+  titanPts.push(...kept);
 
   const mat = foliageMaterial();
   const TINT = [0x46d080, 0x2cbc94, 0x66dc64, 0xb496f6, 0xf47cc4, 0x34ccb4].map(c => new THREE.Color(c));

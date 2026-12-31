@@ -3,23 +3,24 @@
 // sites of the great hometrees. Pure data and queries; cliffs.js draws it.
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
-import { WORLD, SITES, SPAWN } from '../config.js';
-import { mapPoint, riverDist, cliffSide, boundaryZ, CLEARINGS, RING_PATH } from './kinglor.js';
+import { WORLD, STRETCH, PLAN } from '../config.js';
+import { plan as land } from './kinglor.js';
+const { mapPoint, riverDist, cliffSide, boundaryZ, CLEARINGS, RING_PATH } = land;
 
 const nA = makeNoise2D(WORLD.seed + 61);
 const nB = makeNoise2D(WORLD.seed + 62);
 const nC = makeNoise2D(WORLD.seed + 63);
 
-export const FACE = 38;   // the rock face stands this far outside a tableland's edge
+const plan_FACE = 38;   // the rock face stands this far outside a tableland's edge
 const RAMP = 16;          // half-width of the ground's step up beneath it
 
 // The great hometrees: [map x, map y, height in metres, trunk radius]
-export const GREAT_TREES = [
+const plan_GREAT_TREES = [
   [722, 622, 580, 54], [958, 655, 620, 58], [604, 728, 500, 46], [522, 702, 440, 40], [872, 748, 470, 43]
 ].map(([ix, iy, H, R], i) => { const [x, z] = mapPoint(ix, iy); return { x, z, H, R, seed: 40 + i }; });
 
 // [map x, map y, rx, ry (map pixels), top (metres), tier]
-export const BLOBS = [
+const BLOBS = [
   [712, 668, 40, 26, 165, 0],   // Silk tableland, south of the lakes
   [846, 668, 62, 46, 185, 0],   // the great gorge, split by its river
   [704, 780, 56, 32, 170, 0],   // southern plateau
@@ -39,7 +40,7 @@ export const BLOBS = [
   const [x, z] = mapPoint(ix, iy);
   return { x, z, rx: rx * 14.6, rz: ry * 18, top, tier };
 });
-export const TIERS = 2;
+const TIERS = 2;
 
 function segDist(x, z, ax, az, bx, bz) {
   const dx = bx - ax, dz = bz - az;
@@ -49,11 +50,11 @@ function segDist(x, z, ax, az, bx, bz) {
 
 // How far inside the tableland's edge (metres, negative outside), after all the things it must not cover.
 function cut(x, z, d) {
-  d = Math.min(d, riverDist(x, z) - 56, -cliffSide(x, z) - 520, Math.hypot(x - SPAWN.x, z - SPAWN.z) - 430);
+  d = Math.min(d, riverDist(x, z) - 56, -cliffSide(x, z) - 520, Math.hypot(x - PLAN.spawn.x, z - PLAN.spawn.z) - 430);
   if (d < -90) return d;
   for (const c of CLEARINGS) d = Math.min(d, Math.hypot(x - c.x, z - c.z) - c.r * 1.25 - 46);
-  for (const list of [SITES.trees, SITES.bases]) for (const s of list) d = Math.min(d, Math.hypot(x - s.x, z - s.z) - 240);
-  for (const t of GREAT_TREES) d = Math.min(d, Math.hypot(x - t.x, z - t.z) - t.R * 6);
+  for (const list of [PLAN.sites.trees, PLAN.sites.bases]) for (const s of list) d = Math.min(d, Math.hypot(x - s.x, z - s.z) - 240);
+  for (const t of plan_GREAT_TREES) d = Math.min(d, Math.hypot(x - t.x, z - t.z) - t.R * 6);
   for (let i = 1; i < RING_PATH.length; i++) d = Math.min(d, segDist(x, z, ...RING_PATH[i - 1], ...RING_PATH[i]) - 140);
   return d;
 }
@@ -100,9 +101,9 @@ function sample(a, x, z, out) {
   const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * grid.W + i;
   return lerp(lerp(a[k], a[k + 1], tx), lerp(a[k + grid.W], a[k + grid.W + 1], tx), tz);
 }
-export function edgeDist(x, z, tier) { if (!grid) build(); return sample(grid.D[tier], x, z, -600); }
+function plan_edgeDist(x, z, tier) { if (!grid) build(); return sample(grid.D[tier], x, z, -600); }
 // the tops are not billiard tables
-export function topAt(x, z, tier) {
+function plan_topAt(x, z, tier) {
   if (!grid) build();
   const i = clamp(Math.round((x - grid.x0) / CELL), 0, grid.W - 1), j = clamp(Math.round((z - grid.z0) / CELL), 0, grid.H - 1);
   const top = grid.T[tier][j * grid.W + i];
@@ -110,14 +111,14 @@ export function topAt(x, z, tier) {
 }
 
 // Is this spot on a rock face or hard against one? Nothing should grow there.
-export function nearWall(x, z, pad = 0) {
+function plan_nearWall(x, z, pad = 0) {
   for (let l = 0; l < TIERS; l++) {
-    const d = edgeDist(x, z, l);
-    if (d > -FACE - 14 - pad && d < 12 + pad * 0.4) return true;
+    const d = plan_edgeDist(x, z, l);
+    if (d > -plan_FACE - 14 - pad && d < 12 + pad * 0.4) return true;
   }
   return false;
 }
-export const onTable = (x, z) => edgeDist(x, z, 0) > 0;
+const plan_onTable = (x, z) => plan_edgeDist(x, z, 0) > 0;
 
 // ---------- the falls ----------
 // [blob index, map x, map y it faces, width in metres]
@@ -132,9 +133,9 @@ const FALL_SPEC = [
   [11, 850, 660, 90],
   [8, 600, 610, 100]
 ];
-export const FALLS = [];
+const FALLS = [];
 // Broad cascades off the great northern cliff: [world x, width]
-export const CASCADES = [[-4300, 160], [-1180, 230], [1000, 210], [2850, 170]].map(([x, width]) => {
+const plan_CASCADES = [[-4300, 160], [-1180, 230], [1000, 210], [2850, 170]].map(([x, width]) => {
   const z = boundaryZ(x);
   return { x, z, width, pool: { x, z: z - 150, r: width * 0.8 } };
 });
@@ -151,36 +152,36 @@ function buildFalls() {
       const a = Math.atan2((tx - b.x) / l, (tz - b.z) / l) + off;
       const nx = Math.sin(a), nz = Math.cos(a);
       let s = -1;
-      for (let r = 0; r < 2200; r += 6) if (edgeDist(b.x + nx * r, b.z + nz * r, b.tier) < -FACE) { if (r > 60) s = r; break; }
+      for (let r = 0; r < 2200; r += 6) if (plan_edgeDist(b.x + nx * r, b.z + nz * r, b.tier) < -plan_FACE) { if (r > 60) s = r; break; }
       if (s < 0) continue;
       const x = b.x + nx * s, z = b.z + nz * s;
-      const ex = edgeDist(x + 30, z, b.tier) - edgeDist(x - 30, z, b.tier), ez = edgeDist(x, z + 30, b.tier) - edgeDist(x, z - 30, b.tier);
+      const ex = plan_edgeDist(x + 30, z, b.tier) - plan_edgeDist(x - 30, z, b.tier), ez = plan_edgeDist(x, z + 30, b.tier) - plan_edgeDist(x, z - 30, b.tier);
       const g = Math.hypot(ex, ez) || 1, fnx = -ex / g, fnz = -ez / g;
       if (fnx * nx + fnz * nz < 0.35) continue;
       if (FALLS.some(f => Math.hypot(f.x - x, f.z - z) < 320)) continue;
-      const top = topAt(x - fnx * (FACE + 30), z - fnz * (FACE + 30), b.tier);
+      const top = plan_topAt(x - fnx * (plan_FACE + 30), z - fnz * (plan_FACE + 30), b.tier);
       FALLS.push({ x, z, nx: fnx, nz: fnz, width, top, tier: b.tier, pool: { x: x + fnx * (width * 0.4 + 30), z: z + fnz * (width * 0.4 + 30), r: width * 0.75 } });
       break;
     }
   }
 }
-export function falls() { buildFalls(); return FALLS; }
+function plan_falls() { buildFalls(); return FALLS; }
 
 // keep pillars, trunks and arches out of the falling water
-export function inFall(x, z, pad = 0) {
+function plan_inFall(x, z, pad = 0) {
   buildFalls();
   for (const f of FALLS) if (Math.hypot(x - f.pool.x, z - f.pool.z) < f.pool.r + pad) return true;
-  for (const c of CASCADES) if (Math.abs(x - c.x) < c.width * 0.6 + pad && z > c.pool.z - c.pool.r - pad && z < c.z + 160 + pad) return true;
+  for (const c of plan_CASCADES) if (Math.abs(x - c.x) < c.width * 0.6 + pad && z > c.pool.z - c.pool.r - pad && z < c.z + 160 + pad) return true;
   return false;
 }
 
 // ---------- shaping the ground ----------
-export function applyPlateaus(h, x, z) {
+function applyPlateaus(h, x, z) {
   buildFalls();
   for (let l = 0; l < TIERS; l++) {
-    const d = edgeDist(x, z, l);
+    const d = plan_edgeDist(x, z, l);
     if (d > -RAMP) {
-      const top = topAt(x, z, l);
+      const top = plan_topAt(x, z, l);
       if (top > h) h = lerp(h, top, smoothstep(-RAMP, RAMP, d));
     }
   }
@@ -189,11 +190,11 @@ export function applyPlateaus(h, x, z) {
     if (Math.abs(rx) > 420 || Math.abs(rz) > 420) continue;
     // plunge pool below
     const pd = Math.hypot(x - f.pool.x, z - f.pool.z);
-    if (pd < f.pool.r && edgeDist(x, z, f.tier) < -FACE + 6 && (f.tier === 0 || edgeDist(x, z, 0) < -FACE) && h < 80) h = lerp(h, -7, smoothstep(f.pool.r, f.pool.r * 0.62, pd));
+    if (pd < f.pool.r && plan_edgeDist(x, z, f.tier) < -plan_FACE + 6 && (f.tier === 0 || plan_edgeDist(x, z, 0) < -plan_FACE) && h < 80) h = lerp(h, -7, smoothstep(f.pool.r, f.pool.r * 0.62, pd));
     // stream and spring on top
     const back = -(rx * f.nx + rz * f.nz), side = Math.abs(rx * f.nz - rz * f.nx);
-    if (back > FACE && back < FACE + 260 && edgeDist(x, z, f.tier) > 4) {
-      const spring = Math.hypot(back - FACE - 220, side);
+    if (back > plan_FACE && back < plan_FACE + 260 && plan_edgeDist(x, z, f.tier) > 4) {
+      const spring = Math.hypot(back - plan_FACE - 220, side);
       const k = Math.max(smoothstep(f.width * 0.55, f.width * 0.32, side), smoothstep(f.width * 0.85, f.width * 0.55, spring));
       if (k > 0) h = lerp(h, f.top - 7, k);
     }
@@ -201,12 +202,32 @@ export function applyPlateaus(h, x, z) {
   return h;
 }
 // the lakes under the great cliff's cascades, cut after the cliff itself is raised
-export function cascadePools(h, x, z) {
-  for (const c of CASCADES) {
+function cascadePools(h, x, z) {
+  for (const c of plan_CASCADES) {
     const pd = Math.hypot(x - c.pool.x, (z - c.pool.z) * 1.25);
     if (pd < c.pool.r && h < 110) h = lerp(h, -7, smoothstep(c.pool.r, c.pool.r * 0.6, pd));
   }
   return h;
+}
+
+// ---------- the drawn map ----------
+// The tablelands are authored in plan metres, like the rest of Kinglor; what
+// follows is how the drawn world (STRETCH times wider) asks about them.
+const S = STRETCH;
+export const plan = { FACE: plan_FACE, edgeDist: plan_edgeDist, nearWall: plan_nearWall, applyPlateaus, cascadePools };
+export { TIERS };
+export const FACE = plan_FACE * S;
+export const GREAT_TREES = plan_GREAT_TREES.map(t => ({ ...t, x: t.x * S, z: t.z * S }));
+export const CASCADES = plan_CASCADES.map(c => ({ x: c.x * S, z: c.z * S, width: c.width * S, pool: { x: c.pool.x * S, z: c.pool.z * S, r: c.pool.r * S } }));
+export const edgeDist = (x, z, tier) => plan_edgeDist(x / S, z / S, tier) * S;
+export const topAt = (x, z, tier) => plan_topAt(x / S, z / S, tier);
+// Is this spot on a rock face or hard against one? Nothing should grow there.
+export const nearWall = (x, z, pad = 0) => plan_nearWall(x / S, z / S, pad / S);
+export const inFall = (x, z, pad = 0) => plan_inFall(x / S, z / S, pad / S);
+let drawnFalls = null;
+export function falls() {
+  if (!drawnFalls) drawnFalls = plan_falls().map(f => ({ ...f, x: f.x * S, z: f.z * S, width: f.width * S, pool: { x: f.pool.x * S, z: f.pool.z * S, r: f.pool.r * S } }));
+  return drawnFalls;
 }
 
 // ---------- flight ----------

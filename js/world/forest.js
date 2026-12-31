@@ -2,8 +2,8 @@
 // around the rider as they fly, from the same deterministic grid every time,
 // with three levels of detail so the canopy can be dense and the map huge.
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, PASS4_TUNE } from '../config.js';
-import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
+import { WORLD, STRETCH, SITES, BIOMES, PASS4_TUNE } from '../config.js';
+import { heightAt, slopeAt, groveAt, biomeAt, openAt } from './terrain.js';
 import { clearingAt, cliffSide } from './kinglor.js';
 import { nearWall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
@@ -241,10 +241,10 @@ export function buildForest(scene, titans) {
       block.get(k).push([x, z, r * r]);
     }
   };
-  for (const t of titans) stamp(t.x, t.z, (t.hero ? 30 : 15) * t.sc);
+  for (const t of titans) stamp(t.x, t.z, (t.hero ? 46 : 15) * t.sc);
   for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 2.9);
   for (const t of SITES.trees) stamp(t.x, t.z, 55);
-  for (const t of SITES.bases) stamp(t.x, t.z, 115);
+  for (const t of SITES.bases) stamp(t.x, t.z, 115 * STRETCH);     // the scorched ground grew too
   const blocked = (x, z) => {
     const list = block.get(bkey(x, z));
     if (!list) return false;
@@ -294,10 +294,11 @@ export function buildForest(scene, titans) {
       const h = heightAt(x, z);
       if (h < WORLD.waterY + 1.4 || h > 420) continue;
       const b = biomeAt(x, z);
-      const cover = groveAt(x, z) * BIOMES[b].forest;
+      const open = openAt(x, z);
+      const cover = groveAt(x, z) * (1 - open) * BIOMES[b].forest;
       // under the high canopy the forest is shorter and more open
       const under = b === 0 && cliffSide(x, z) < 0;
-      if (hsh(i, j, 3) > cover * (under ? 0.7 : 1.15) * quality.d) continue;
+      if (hsh(i, j, 3) > cover * (under ? 0.66 : 1.08) * quality.d) continue;
       if (slopeAt(x, z) > 1.15 || blocked(x, z) || nearWall(x, z)) continue;
       const u = hsh(i, j, 4);
       const kind = b === 7 ? (u < 0.45 ? 0 : u < 0.8 ? 3 : 2) : b === 6 ? (u < 0.4 ? 3 : u < 0.7 ? 2 : u < 0.9 ? 0 : 1) : b === 3 ? (u < 0.5 ? 1 : 0) : (u < 0.46 ? 0 : u < 0.66 ? 1 : u < 0.84 ? 2 : 3);
@@ -307,7 +308,7 @@ export function buildForest(scene, titans) {
       else if (tall > 0.94) sc *= 1.6;
       // mostly small growth with a few that stand up, so the landmarks tower over it
       const small = under ? 0.38 + Math.pow(u5, 1.4) * 0.47 : (0.46 + Math.pow(u5, 1.5) * 0.56) * (tall > 0.95 ? 1.55 : 1);
-      sc = lerp(sc, small, F);
+      sc = lerp(sc, small, F) * lerp(0.92, 0.66, open);      // the few in open ground stay low
       const p = PAL[b];
       const c = hsh(i, j, 7) < (b === 0 || b === 6 ? 0.075 : 0.03) ? ACCENT[(hsh(i, j, 8) * ACCENT.length) | 0] : p[(hsh(i, j, 8) * p.length) | 0];
       const v = 0.82 + hsh(i, j, 9) * 0.34, rot = hsh(i, j, 10) * TAU;

@@ -3,7 +3,7 @@
 // wounds left by mining, and the delta running out to sea.
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
-import { WORLD, riverX } from '../config.js';
+import { WORLD, STRETCH, riverX } from '../config.js';
 
 const n1 = makeNoise2D(WORLD.seed + 21);
 const n2 = makeNoise2D(WORLD.seed + 22);
@@ -11,7 +11,7 @@ const n3 = makeNoise2D(WORLD.seed + 23);
 const nw = makeNoise2D(WORLD.seed + 24);
 
 // Map pixels to world metres. North is +z, east is -x.
-export const mapPoint = (ix, iy) => [(700 - ix) * 14.6, (465 - iy) * 18];
+const plan_mapPoint = (ix, iy) => [(700 - ix) * 14.6, (465 - iy) * 18];
 
 // [half width in metres, map points...]
 const RIVERS = [
@@ -56,23 +56,23 @@ const LAKES = [
 ];
 
 // Open-cast mine scars: [map x, map y, radius in map pixels]
-export const CLEARINGS = [
+const plan_CLEARINGS = [
   [462,620,28], [452,600,22], [488,745,30], [520,730,22], [508,772,30], [578,575,20], [612,578,22],
   [722,530,26], [790,515,42], [745,578,17], [822,600,18], [765,630,16], [915,582,18], [1008,628,32],
   [1032,712,24], [1052,778,32], [1038,825,20], [828,745,18], [800,635,14]
-].map(([ix, iy, r]) => { const [x, z] = mapPoint(ix, iy); return { x, z, r: r * 12 }; });
+].map(([ix, iy, r]) => { const [x, z] = plan_mapPoint(ix, iy); return { x, z, r: r * 12 }; });
 
 // Rock-mound country: [map x, map y, rx, ry, density]
-export const KARST = [
+const plan_KARST = [
   [565,690,58,70,1.0], [545,640,30,25,0.6], [655,775,70,28,0.7], [790,732,42,24,0.9], [600,845,120,30,0.8],
   [760,835,95,28,0.7], [900,730,32,22,0.5], [880,688,24,20,0.4], [385,725,40,55,0.9], [420,785,60,40,0.6],
   [675,548,28,22,0.5], [870,625,22,18,0.5], [955,650,20,40,0.35]
-].map(([ix, iy, rx, ry, d]) => { const [x, z] = mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18, d }; });
+].map(([ix, iy, rx, ry, d]) => { const [x, z] = plan_mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18, d }; });
 
 // The long northern cliff, west to east.
 const EDGE = [[300,610], [380,592], [440,572], [500,548], [580,520], [650,505], [720,500], [760,486], [800,492], [840,522],
-  [900,555], [950,572], [1000,598], [1040,645], [1062,692], [1110,722], [1200,752]].map(([a, b]) => mapPoint(a, b)).reverse();
-const COAST = [[870,990], [880,940], [900,900], [945,880], [990,868], [1055,832], [1062,792], [1092,752], [1200,748]].map(([a, b]) => mapPoint(a, b)).reverse();
+  [900,555], [950,572], [1000,598], [1040,645], [1062,692], [1110,722], [1200,752]].map(([a, b]) => plan_mapPoint(a, b)).reverse();
+const COAST = [[870,990], [880,940], [900,900], [945,880], [990,868], [1055,832], [1062,792], [1092,752], [1200,748]].map(([a, b]) => plan_mapPoint(a, b)).reverse();
 
 function along(line, x) {
   if (x <= line[0][0]) return line[0][1];
@@ -84,11 +84,11 @@ function along(line, x) {
   }
   return line[line.length - 1][1];
 }
-export const boundaryZ = (x) => along(EDGE, x);
+const plan_boundaryZ = (x) => along(EDGE, x);
 
 // Signed distance north of the cliff line, with its ragged edge.
-export function cliffSide(x, z) {
-  return z - boundaryZ(x) + fbm(n2, x * 0.0031, z * 0.0031, 3) * 70;
+function plan_cliffSide(x, z) {
+  return z - plan_boundaryZ(x) + fbm(n2, x * 0.0031, z * 0.0031, 3) * 70;
 }
 
 // ---------- rivers ----------
@@ -99,7 +99,7 @@ const broad = (hw) => hw * 1.25 + 12;
 for (const row of [...RIVERS, ...LAKES]) {
   const hw = broad(row[0]);
   for (let k = 1; k + 3 < row.length; k += 2) {
-    const [ax, az] = mapPoint(row[k], row[k + 1]), [bx, bz] = mapPoint(row[k + 2], row[k + 3]);
+    const [ax, az] = plan_mapPoint(row[k], row[k + 1]), [bx, bz] = plan_mapPoint(row[k + 2], row[k + 3]);
     const seg = { ax, az, dx: bx - ax, dz: bz - az, hw, l2: Math.max(1, (bx - ax) ** 2 + (bz - az) ** 2) };
     const pad = hw + REACH;
     for (let i = Math.floor((Math.min(ax, bx) - pad) / CELL); i <= Math.floor((Math.max(ax, bx) + pad) / CELL); i++)
@@ -111,10 +111,10 @@ for (const row of [...RIVERS, ...LAKES]) {
   }
 }
 // Short reaches of the narrower channels, with their direction: places to span with arches.
-export const RIVER_SPANS = RIVERS.filter(r => r[0] < 65).flatMap(row => {
+const plan_RIVER_SPANS = RIVERS.filter(r => r[0] < 65).flatMap(row => {
   const out = [];
   for (let k = 3; k + 3 < row.length; k += 4) {
-    const [ax, az] = mapPoint(row[k], row[k + 1]), [bx, bz] = mapPoint(row[k + 2], row[k + 3]);
+    const [ax, az] = plan_mapPoint(row[k], row[k + 1]), [bx, bz] = plan_mapPoint(row[k + 2], row[k + 3]);
     const l = Math.hypot(bx - ax, bz - az) || 1;
     out.push({ x: (ax + bx) / 2, z: (az + bz) / 2, tx: (bx - ax) / l, tz: (bz - az) / l, hw: row[0] * 1.25 + 12 });
   }
@@ -122,7 +122,7 @@ export const RIVER_SPANS = RIVERS.filter(r => r[0] < 65).flatMap(row => {
 });
 
 // Metres to the nearest channel edge: negative in the water, capped at REACH.
-export function riverDist(x, z) {
+function plan_riverDist(x, z) {
   const px = x + fbm(nw, x * 0.0045, z * 0.0045, 2) * 55, pz = z + fbm(nw, z * 0.0045 + 9, x * 0.0045 - 4, 2) * 55;
   const list = grid.get(key(Math.floor(px / CELL), Math.floor(pz / CELL)));
   let best = REACH;
@@ -134,9 +134,9 @@ export function riverDist(x, z) {
   return best;
 }
 
-export function clearingAt(x, z) {
+function plan_clearingAt(x, z) {
   let k = 0;
-  for (const c of CLEARINGS) {
+  for (const c of plan_CLEARINGS) {
     const dx = x - c.x, dz = z - c.z;
     if (Math.abs(dx) > c.r * 1.6 || Math.abs(dz) > c.r * 1.6) continue;
     const d = Math.hypot(dx, dz) * (1 + fbm(n3, x * 0.008, z * 0.008, 2) * 0.45);
@@ -148,14 +148,14 @@ export function clearingAt(x, z) {
 // Mine floors are cut level, at the height of the ground they sit on.
 function clearingBase(x, z) {
   let best = 1e9, pick = null;
-  for (const c of CLEARINGS) { const d = Math.hypot(x - c.x, z - c.z) / c.r; if (d < best) { best = d; pick = c; } }
+  for (const c of plan_CLEARINGS) { const d = Math.hypot(x - c.x, z - c.z) / c.r; if (d < best) { best = d; pick = c; } }
   if (pick.base === null || pick.base === undefined) pick.base = reliefAt(pick.x, pick.z);
   return pick.base;
 }
 
-export function karstAt(x, z) {
+function plan_karstAt(x, z) {
   let k = 0;
-  for (const e of KARST) {
+  for (const e of plan_KARST) {
     const d = Math.hypot((x - e.x) / e.rx, (z - e.z) / e.rz);
     if (d < 1.25) k = Math.max(k, e.d * smoothstep(1.25, 0.55, d));
   }
@@ -163,23 +163,23 @@ export function karstAt(x, z) {
 }
 
 // How far into the western heights: 0 in the forest, 1 on the mountains.
-export const westAt = (x, z) => smoothstep(5200, 6700, x + fbm(n2, x * 0.0006, z * 0.0006, 3) * 1500 + fbm(n1, x * 0.004, z * 0.004, 2) * 260);
+const plan_westAt = (x, z) => smoothstep(5200, 6700, x + fbm(n2, x * 0.0006, z * 0.0006, 3) * 1500 + fbm(n1, x * 0.004, z * 0.004, 2) * 260);
 
 
 // ---------- the lie of the land ----------
 // Highest at Stoneblade Ridge, lowest in the Gossamer Lakes and Waterway Valley basins.
-const poly = (pts) => pts.map(([a, b]) => mapPoint(a, b));
-export const RIDGES = [
+const poly = (pts) => pts.map(([a, b]) => plan_mapPoint(a, b));
+const plan_RIDGES = [
   { pts: poly([[716,532], [748,544], [800,556], [845,562], [882,570], [925,588]]), h: 320, reach: 1050 },
   { pts: poly([[792,622], [842,628], [890,642], [918,662]]), h: 150, reach: 700 }
 ];
 // [map x, map y, rx, ry, height]
 const UPLANDS = [
   [468,748,100,75,105], [690,688,130,75,48], [885,800,115,58,75], [645,556,65,42,65], [1045,645,55,42,90], [600,790,120,50,60]
-].map(([ix, iy, rx, ry, h]) => { const [x, z] = mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18, h }; });
-const BASINS = [[545,586,135,68], [1062,790,160,95]].map(([ix, iy, rx, ry]) => { const [x, z] = mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18 }; });
+].map(([ix, iy, rx, ry, h]) => { const [x, z] = plan_mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18, h }; });
+const plan_BASINS = [[545,586,135,68], [1062,790,160,95]].map(([ix, iy, rx, ry]) => { const [x, z] = plan_mapPoint(ix, iy); return { x, z, rx: rx * 14.6, rz: ry * 18 }; });
 // Spinner's Circle: a ring of high ground round a hollow
-const RING = (() => { const [x, z] = mapPoint(958, 655); return { x, z, r: 640, w: 330, h: 105 }; })();
+const RING = (() => { const [x, z] = plan_mapPoint(958, 655); return { x, z, r: 640, w: 330, h: 105 }; })();
 
 function lineDist(pts, x, z) {
   let best = 1e9;
@@ -195,7 +195,7 @@ function lineDist(pts, x, z) {
 export function reliefAt(x, z) {
   const wx = x + fbm(n3, x * 0.0016 + 3, z * 0.0016, 3) * 260, wz = z + fbm(n3, z * 0.0016 - 7, x * 0.0016, 3) * 260;
   let h = 0;
-  for (const R of RIDGES) {
+  for (const R of plan_RIDGES) {
     const d = lineDist(R.pts, wx, wz);
     if (d < R.reach) h = Math.max(h, R.h * Math.pow(smoothstep(R.reach, 60, d), 1.15) * (0.9 + fbm(n1, x * 0.0021 + 11, z * 0.0021, 3) * 0.4));
   }
@@ -207,15 +207,15 @@ export function reliefAt(x, z) {
   if (rd < RING.w) h = Math.max(h, RING.h * smoothstep(RING.w, 40, rd));
   h += Math.max(0, fbm(n2, x * 0.0007 - 5, z * 0.0007 + 2, 3) + 0.22) * 55;
   let low = 0;
-  for (const b of BASINS) low = Math.max(low, smoothstep(1.55, 0.75, Math.hypot((wx - b.x) / b.rx, (wz - b.z) / b.rz)));
+  for (const b of plan_BASINS) low = Math.max(low, smoothstep(1.55, 0.75, Math.hypot((wx - b.x) / b.rx, (wz - b.z) / b.rz)));
   // eases off under the great cliff, so the wall still reads behind it
-  return h * (1 - low) * (1 - 0.45 * smoothstep(-700, -40, cliffSide(x, z)));
+  return h * (1 - low) * (1 - 0.45 * smoothstep(-700, -40, plan_cliffSide(x, z)));
 }
-CLEARINGS.forEach(c => { c.base = null; });
+plan_CLEARINGS.forEach(c => { c.base = null; });
 
 // Ground of the southern forest, before the cliff is raised behind it.
-export function kinglorHeight(x, z) {
-  const r = riverDist(x, z);
+function plan_kinglorHeight(x, z) {
+  const r = plan_riverDist(x, z);
   let h = 15 + fbm(n1, x * 0.0011, z * 0.0011, 4) * 20 + fbm(n2, x * 0.0065, z * 0.0065, 2) * 3.4;
   const spur = 1 - Math.abs(fbm(n3, x * 0.0021, z * 0.0021, 3));
   h += smoothstep(0.76, 0.99, spur) * 26;
@@ -227,9 +227,9 @@ export function kinglorHeight(x, z) {
     h += up + rough * (fbm(n3, x * 0.0052, z * 0.0052, 3) * 30 - Math.pow(1 - Math.abs(fbm(n1, x * 0.0034 + 7, z * 0.0034, 2)), 6) * 34);
     h = Math.max(h, 8.4);
   }
-  const k = karstAt(x, z);
+  const k = plan_karstAt(x, z);
   if (k > 0) h += k * (6 + 22 * Math.max(0, fbm(n3, x * 0.008, z * 0.008, 2) + 0.35));
-  const c = clearingAt(x, z);
+  const c = plan_clearingAt(x, z);
   if (c > 0) h = lerp(h, 9.6 + clearingBase(x, z) + fbm(n2, x * 0.02, z * 0.02, 2) * 1.6, c);
 
   // the southern rim: broken rock country
@@ -237,7 +237,7 @@ export function kinglorHeight(x, z) {
   if (rim > 0) h += rim * smoothstep(40, 200, r) * (18 + Math.pow(1 - Math.abs(fbm(n1, x * 0.0028, z * 0.0028, 3)), 3) * 90);
 
   // the western mountains
-  const wm = westAt(x, z);
+  const wm = plan_westAt(x, z);
   if (wm > 0) {
     const v = 1 - Math.abs(fbm(n3, x * 0.0013, z * 0.0013, 3));
     h = lerp(h, Math.max(h, 130 + v * v * v * 190 + fbm(n1, x * 0.006, z * 0.006, 3) * 24), wm);
@@ -271,5 +271,24 @@ export function kinglorHeight(x, z) {
 
 // Ring-trial course: from the take-off river north, through the gorge in the
 // great cliff, and on up the northern river. (World x, z after the gorge.)
-export const RING_PATH = [[766,556], [763,546], [765,532], [756,515], [744,500], [735,478], [732,450], [732,430]].map(([a, b]) => mapPoint(a, b))
+const plan_RING_PATH = [[766,556], [763,546], [765,532], [756,515], [744,500], [735,478], [732,450], [732,430]].map(([a, b]) => plan_mapPoint(a, b))
   .concat([1100, 1700, 2300, 2900, 3500].map(z => [riverX(z), z]));
+
+// ---------- the drawn map ----------
+// Everything above is authored in plan metres. The rest of the game sees that
+// plan drawn STRETCH times wider: heights stay, distances grow.
+const S = STRETCH;
+export const plan = {
+  riverDist: plan_riverDist, clearingAt: plan_clearingAt, karstAt: plan_karstAt, cliffSide: plan_cliffSide,
+  westAt: plan_westAt, boundaryZ: plan_boundaryZ, kinglorHeight: plan_kinglorHeight, mapPoint: plan_mapPoint,
+  CLEARINGS: plan_CLEARINGS, RING_PATH: plan_RING_PATH, BASINS: plan_BASINS
+};
+export const mapPoint = (ix, iy) => { const [x, z] = plan_mapPoint(ix, iy); return [x * S, z * S]; };
+export const riverDist = (x, z) => plan_riverDist(x / S, z / S) * S;
+export const clearingAt = (x, z) => plan_clearingAt(x / S, z / S);
+export const cliffSide = (x, z) => plan_cliffSide(x / S, z / S) * S;
+export const boundaryZ = (x) => plan_boundaryZ(x / S) * S;
+export const RIVER_SPANS = plan_RIVER_SPANS.map(r => ({ ...r, x: r.x * S, z: r.z * S, hw: r.hw * S }));
+export const KARST = plan_KARST.map(e => ({ ...e, x: e.x * S, z: e.z * S, rx: e.rx * S, rz: e.rz * S }));
+export const RIDGES = plan_RIDGES.map(r => ({ ...r, pts: r.pts.map(([x, z]) => [x * S, z * S]), reach: r.reach * S }));
+export const RING_PATH = plan_RING_PATH.map(([x, z]) => [x * S, z * S]);

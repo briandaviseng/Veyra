@@ -18,6 +18,63 @@ const KEYS = [
   fog: new THREE.Color(k.fog), hs: new THREE.Color(k.hs), hg: new THREE.Color(k.hg), si: k.si
 }));
 
+// The dome's colours and clouds, shared with whatever hangs out there so it can
+// be drawn inside the same air instead of pasted on top of it.
+const SKY_GLSL = `
+  uniform float uTime, uNight;
+  uniform vec3 uZenith, uHorizon, uSunDir, uSunCol;
+  uniform sampler2D uClouds;
+  // (no sun disc in this one, or it would shine through whatever it veils)
+  vec3 skyBase(vec3 dir){
+    float el = dir.y;
+    vec3 col = mix(uHorizon, uZenith, smoothstep(-0.05, 0.55, el));
+    float sd = max(dot(dir, normalize(uSunDir)), 0.0);
+    col += uSunCol * pow(sd, 22.0)*0.28*(1.0 - uNight*0.7);
+    return mix(col, uHorizon, smoothstep(0.14, -0.05, el)*0.65);
+  }
+  // broken cumulus, lit on the side that faces the sun (colour, cover)
+  vec4 skyCloud(vec3 dir){
+    float el = dir.y;
+    if (el <= 0.0) return vec4(0.0);
+    float sd = max(dot(dir, normalize(uSunDir)), 0.0);
+    vec2 cp = dir.xz / (el + 0.16);
+    vec2 drift = vec2(uTime*0.0011, uTime*0.0004);
+    vec2 q = cp*0.085 + drift;
+    float d = texture2D(uClouds, q).g*0.72 + texture2D(uClouds, q*3.1 - drift*2.0).r*0.28;
+    vec2 toSun = normalize(uSunDir.xz + vec2(1e-4));
+    float d2 = texture2D(uClouds, q + toSun*0.018).g*0.72 + texture2D(uClouds, (q + toSun*0.018)*3.1 - drift*2.0).r*0.28;
+    float c = smoothstep(0.5, 0.72, d);
+    float lit = clamp(0.62 + (d - d2)*5.0, 0.0, 1.0);
+    vec3 shadow = mix(uHorizon, uZenith, 0.35)*0.92;
+    vec3 bright = mix(uHorizon, vec3(1.0), 0.72) + uSunCol*(0.12 + 0.3*pow(sd, 6.0));
+    return vec4(mix(shadow, bright*(1.0 - uNight*0.78), lit), c * smoothstep(0.015, 0.14, el) * 0.92);
+  }
+`;
+
+// Veil a planet, moon or ring with the sky behind it and the clouds in front.
+function veil(material, uniforms, ring) {
+  material.onBeforeCompile = (s) => {
+    for (const k of ['uTime', 'uNight', 'uZenith', 'uHorizon', 'uSunDir', 'uSunCol', 'uClouds']) s.uniforms[k] = uniforms[k];
+    s.vertexShader = s.vertexShader
+      .replace('void main() {', 'varying vec3 vSkyDir;\nvoid main() {')
+      .replace('#include <project_vertex>', '#include <project_vertex>\n  vSkyDir = (modelMatrix * vec4(transformed, 1.0)).xyz - cameraPosition;');
+    s.fragmentShader = s.fragmentShader
+      .replace('void main() {', 'varying vec3 vSkyDir;\n' + SKY_GLSL + 'void main() {')
+      .replace('#include <dithering_fragment>', `#include <dithering_fragment>
+  {
+    vec3 dir = normalize(vSkyDir);
+    float haze = mix(0.12, 0.6, smoothstep(0.42, 0.06, dir.y)) * (1.0 - 0.3 * uNight);
+    vec4 cl = skyCloud(dir);
+    ${ring ? `gl_FragColor.a *= (1.0 - haze * 0.6) * (1.0 - cl.a * 0.85);`
+      : `float limb = pow(1.0 - abs(dot(normalize(normal), normalize(vViewPosition))), 3.0);
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, skyBase(dir), mix(haze, 1.0, limb * 0.6));
+    gl_FragColor.rgb = mix(gl_FragColor.rgb, cl.rgb, cl.a * 0.82);`}
+  }`);
+  };
+  material.customProgramCacheKey = () => ring ? 'skyveil-ring' : 'skyveil';
+  return material;
+}
+
 export function buildSky(scene) {
   const group = new THREE.Group();
   scene.add(group);
@@ -33,10 +90,7 @@ export function buildSky(scene) {
     new THREE.ShaderMaterial({
       uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
       vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
-      fragmentShader: `
-        uniform float uTime, uNight;
-        uniform vec3 uZenith, uHorizon, uSunDir, uSunCol;
-        uniform sampler2D uClouds;
+      fragmentShader: SKY_GLSL + `
         varying vec3 vPos;
         float hash3(vec3 p){ return fract(sin(dot(p, vec3(12.9898,78.233,45.164))) * 43758.5453); }
         void main(){
@@ -55,21 +109,8 @@ export function buildSky(scene) {
           vec3 aur = mix(vec3(0.2,1.0,0.7), vec3(1.0,0.25,0.85), sin(dir.z*4.0 + uTime*0.2)*0.5+0.5);
           col += aur * a * 0.26;
           col = mix(col, uHorizon, smoothstep(0.14, -0.05, el)*0.65);
-          // broken cumulus, lit on the side that faces the sun
-          if (el > 0.0) {
-            vec2 cp = dir.xz / (el + 0.16);
-            vec2 drift = vec2(uTime*0.0011, uTime*0.0004);
-            vec2 q = cp*0.085 + drift;
-            float d = texture2D(uClouds, q).g*0.72 + texture2D(uClouds, q*3.1 - drift*2.0).r*0.28;
-            vec2 toSun = normalize(uSunDir.xz + vec2(1e-4));
-            float d2 = texture2D(uClouds, q + toSun*0.018).g*0.72 + texture2D(uClouds, (q + toSun*0.018)*3.1 - drift*2.0).r*0.28;
-            float c = smoothstep(0.5, 0.72, d);
-            float lit = clamp(0.62 + (d - d2)*5.0, 0.0, 1.0);
-            vec3 shadow = mix(uHorizon, uZenith, 0.35)*0.92;
-            vec3 bright = mix(uHorizon, vec3(1.0), 0.72) + uSunCol*(0.12 + 0.3*pow(sd, 6.0));
-            vec3 cc = mix(shadow, bright*(1.0 - uNight*0.78), lit);
-            col = mix(col, cc, c * smoothstep(0.015, 0.14, el) * 0.92);
-          }
+          vec4 cl = skyCloud(dir);
+          col = mix(col, cl.rgb, cl.a);
           gl_FragColor = vec4(col, 1.0);
         }`
     })
@@ -80,7 +121,7 @@ export function buildSky(scene) {
   const giantDir = new THREE.Vector3(0.45, 0.3, 0.85).normalize();
   const giant = new THREE.Mesh(
     new THREE.SphereGeometry(1900, 48, 32),
-    new THREE.MeshStandardMaterial({ map: TEX.giant, emissive: 0xffffff, emissiveMap: TEX.giant, emissiveIntensity: 0.26, roughness: 1, fog: false })
+    veil(new THREE.MeshStandardMaterial({ map: TEX.giant, emissive: 0xffffff, emissiveMap: TEX.giant, emissiveIntensity: 0.26, roughness: 1, fog: false }), uniforms)
   );
   giant.position.copy(giantDir).multiplyScalar(10400);
   giant.rotation.z = 0.35;
@@ -94,13 +135,13 @@ export function buildSky(scene) {
   const ringTex = new THREE.CanvasTexture(ringTexC);
   const gRing = new THREE.Mesh(
     new THREE.RingGeometry(2500, 3900, 96, 1),
-    new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, opacity: 0.45, fog: false, depthWrite: false })
+    veil(new THREE.MeshBasicMaterial({ map: ringTex, transparent: true, side: THREE.DoubleSide, opacity: 0.45, fog: false, depthWrite: false }), uniforms, true)
   );
   gRing.position.copy(giant.position);
   gRing.rotation.set(1.35, 0.3, 0.2);
   group.add(gRing);
 
-  const moonMat = new THREE.MeshStandardMaterial({ color: 0xb8b4d8, emissive: 0x8a86b8, emissiveIntensity: 0.2, roughness: 1, fog: false });
+  const moonMat = veil(new THREE.MeshStandardMaterial({ color: 0xb8b4d8, emissive: 0x8a86b8, emissiveIntensity: 0.2, roughness: 1, fog: false }), uniforms);
   const moon1 = new THREE.Mesh(new THREE.SphereGeometry(240, 20, 14), moonMat);
   moon1.position.set(-0.7, 0.45, 0.3).normalize().multiplyScalar(11200);
   const moon2 = new THREE.Mesh(new THREE.SphereGeometry(140, 16, 12), moonMat);

@@ -41,7 +41,8 @@ export async function buildWorld(scene, renderer, onProgress) {
   const hometrees = buildHometrees(scene);
   onProgress(0.72, 'Raising the high canopy…'); await yieldFrame();
   flora.forest.avoid(crags.pillars);
-  const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars, skyFloor });
+  const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars, seeds: flora.seeds.list, skyFloor });
+  flora.forest.avoid(canopy.heroes.map(t => ({ x: t.x, z: t.z, R: 55 })));
   paintShade(canopy.discs().concat(hometrees.discs), (b) => BIOMES[b].forest);
   onProgress(0.73, 'Lifting the Boundless Range…'); await yieldFrame();
   const range = buildRange(scene);

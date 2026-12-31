@@ -1,7 +1,7 @@
 // Draws the tablelands: blocky layered rock faces hung with growth, and the
 // broad falls that pour off them and off the great northern cliff.
 import * as THREE from 'three';
-import { WORLD, PASS2_TUNE, PASS4_TUNE } from '../config.js';
+import { WORLD, STRETCH as S, PASS2_TUNE, PASS4_TUNE } from '../config.js';
 import { heightAt } from './terrain.js';
 import { boundaryZ } from './kinglor.js';
 import { FACE, TIERS, edgeDist, topAt, falls, CASCADES } from './plateau.js';
@@ -9,7 +9,7 @@ import { AIR, AIR_GLSL } from './haze.js';
 import { FALL, FALL_GLSL, sprayMat } from './water.js';
 import { rockify } from './rock.js';
 import { foliageMaterial } from './foliage.js';
-import { curtainGeo, gardenGeo, topTreeGeo } from './crags.js';
+import { curtainGeo, gardenGeo, topTreeGeo, tiered, thin, FINE_REACH } from './crags.js';
 import { TEX } from '../utils/textures.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { mulberry32, randRange, shuffle, clamp, lerp, smoothstep, TAU } from '../utils/math.js';
@@ -80,7 +80,7 @@ function loops(tier, bounds) {
 function fallingAt(x, z, pad) {
   for (const f of falls()) {
     const rx = x - f.x, rz = z - f.z;
-    if (Math.abs(rx * f.nx + rz * f.nz) < 90 && Math.abs(rx * f.nz - rz * f.nx) < f.width / 2 + pad) return f;
+    if (Math.abs(rx * f.nx + rz * f.nz) < 90 * S && Math.abs(rx * f.nz - rz * f.nx) < f.width / 2 + pad) return f;
   }
   return null;
 }
@@ -106,9 +106,10 @@ export function buildCliffs(scene) {
   const K = PASS4_TUNE.scale.ledge, shrink = (f) => lerp(1, f, K);
   const more = mulberry32(2818), extras = [];
   const extra = (kind, x, y, z, sx, sy = sx, yaw = more() * TAU) => extras.push({ kind, x, y, z, sx, sy, yaw, c: greens[more() * greens.length | 0] });
+  const scrub = (...plant) => { extra(...plant); extras[extras.length - 1].fine = true; };
 
   // ---------- the faces ----------
-  const bounds = { x0: -6600, x1: 6600, z0: -7600, z1: -600 };
+  const bounds = { x0: -6600 * S, x1: 6600 * S, z0: -7600 * S, z1: -600 * S };
   let faceMetres = 0;
   for (let tier = 0; tier < TIERS; tier++) {
     for (const loop of loops(tier, bounds)) {
@@ -179,7 +180,8 @@ export function buildCliffs(scene) {
       // what grows on it
       for (let i = 0; i < n; i++) {
         const c = cols[i], h = c.top - c.foot;
-        if (h < 22 || c.fall) continue;
+        // the faces run longer now: about the same growth, with bare stone between
+        if (h < 22 || c.fall || hash(Math.round(c.x / 70), Math.round(c.z / 70)) > 1 / S) continue;
         const u = rng();
         if (i % 2 === 0 && u < 0.85) put(rng() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * 16, c.top + 1, c.z + c.nz * 16, randRange(rng, 0.9, 1.8) * shrink(0.65), randRange(rng, 1.4, Math.min(5, h / 26)) * shrink(0.85), Math.PI / 2 - Math.atan2(c.nx, c.nz));
         if (i % 3 === 0) put('garden', c.x - c.nx * 2, c.top - 3, c.z - c.nz * 2, randRange(rng, 1.0, 2.2) * shrink(0.6));
@@ -190,17 +192,17 @@ export function buildCliffs(scene) {
           if (rng() < 0.5) put('curtain', c.x + c.nx * 22, y + 3, c.z + c.nz * 22, randRange(rng, 0.8, 1.4) * shrink(0.65), randRange(rng, 1, 2.4) * shrink(0.75), Math.PI / 2 - Math.atan2(c.nx, c.nz));
         }
         // small growth between: a ragged fringe along the lip and tufts on the ledges
-        if (more() < 0.32 * K) extra('garden', c.x + c.nx * randRange(more, -2, 9), c.top - randRange(more, 1, 8), c.z + c.nz * randRange(more, -2, 9), randRange(more, 0.4, 0.9));
+        if (more() < 0.32 * K) scrub('garden', c.x + c.nx * randRange(more, -2, 9), c.top - randRange(more, 1, 8), c.z + c.nz * randRange(more, -2, 9), randRange(more, 0.4, 0.9));
         if (i % 8 === 3 && more() < K) { const back = randRange(more, 8, 30); extra('tree', c.x - c.nx * back, c.top - 2, c.z - c.nz * back, randRange(more, 0.3, 0.6)); }
         // thin vines and tufts all over the face, seated where the stone stands out
         const proud = (t) => fbm(noise, c.x * 0.021 + 40, c.z * 0.021, 2) * 20 + t * t * t * 24 + 8;
         const out = Math.PI / 2 - Math.atan2(c.nx, c.nz);
-        if (more() < 0.45 * K) { const s = randRange(more, 0.4, 0.8), d = proud(0) + randRange(more, 4, 9); extra(more() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * d, c.top + 1, c.z + c.nz * d, s, s * randRange(more, 1.5, Math.max(2, h / 24)), out); }
+        if (more() < 0.45 * K) { const s = randRange(more, 0.4, 0.8), d = proud(0) + randRange(more, 4, 9); scrub(more() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * d, c.top + 1, c.z + c.nz * d, s, s * randRange(more, 1.5, Math.max(2, h / 24)), out); }
         for (let k = Math.floor(more() + K * h / 150); k > 0; k--) {
           const t = randRange(more, 0.12, 0.85), y = lerp(c.top, c.foot, t), d = proud(t), s = randRange(more, 0.4, 0.9), side = (more() - 0.5) * STEP;
           const x = c.x + c.nx * d - c.nz * side, z = c.z + c.nz * d + c.nx * side;
-          extra('garden', x, y, z, s);
-          if (more() < 0.4) extra(more() < 0.5 ? 'curtain' : 'curtain2', x + c.nx * 3, y + 2, z + c.nz * 3, s, s * randRange(more, 1, 2.6), out);
+          scrub('garden', x, y, z, s);
+          if (more() < 0.4) scrub(more() < 0.5 ? 'curtain' : 'curtain2', x + c.nx * 3, y + 2, z + c.nz * 3, s, s * randRange(more, 1, 2.6), out);
         }
       }
     }
@@ -234,6 +236,8 @@ export function buildCliffs(scene) {
       if (!list.length && !plus.length) continue;
       shuffle(list, rng);
       if (plus.length) { list.push(...plus); shuffle(list, more); }
+      const fine = list.filter(it => it.fine);
+      if (fine.length) list.splice(0, list.length, ...list.filter(it => !it.fine), ...fine);
       const m = new THREE.InstancedMesh(geos[kind], leafMat, list.length);
       let lo = 1e9, hi = -1e9;
       list.forEach((it, i) => {
@@ -243,7 +247,7 @@ export function buildCliffs(scene) {
         lo = Math.min(lo, it.y); hi = Math.max(hi, it.y);
       });
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(R.cx, (lo + hi) / 2, R.cz), Math.hypot(REGION, (hi - lo) / 2 + 80));
-      m.userData.all = list.length;
+      tiered(m, fine.length);
       group.add(m); R.meshes.push(m);
     }
   }
@@ -394,13 +398,13 @@ export function buildCliffs(scene) {
       const u = i / 6, s = (u - 0.5) * f.width, column = [];
       for (let j = 0; j <= N; j++) {
         const t = j / N;                                 // spring to lip
-        const back = lerp(FACE + 290, 20, t);
+        const back = lerp(FACE + 290 * S, 20 * S, t);
         const wide = f.width * (0.92 + 0.6 * smoothstep(0.45, 0.15, t)) * smoothstep(-0.02, 0.14, t);
         const k = wide / f.width;
         const mouth = smoothstep(0.7, 1, t);
         const fx = lerp(f.x - f.nx * back + tx * s * k, foot[Math.round(u * COLS)].x - f.nx * 22, mouth);
         const fz = lerp(f.z - f.nz * back + tz * s * k, foot[Math.round(u * COLS)].z - f.nz * 22, mouth);
-        column.push([fx, lipY, fz, u, t * (FACE + 290), Math.max(20, wide), 0]);
+        column.push([fx, lipY, fz, u, t * (FACE + 290 * S), Math.max(20, wide), 0]);
       }
       run.push(column);
     }
@@ -415,7 +419,7 @@ export function buildCliffs(scene) {
       const u = i / COLS, x = c.x + (u - 0.5) * c.width;
       const face = [];
       let top = -1e9;
-      for (let z = c.pool.z - 20; z <= boundaryZ(x) + 230; z += 8) { const h = heightAt(x, z); face.push([z, h]); if (h > top) top = h; }
+      for (let z = c.pool.z - 20; z <= boundaryZ(x) + 230 * S; z += 8) { const h = heightAt(x, z); face.push([z, h]); if (h > top) top = h; }
       const lip = top * 0.93;
       // the southernmost rock at or above a height: the water hangs in front of it
       const front = (y) => { for (const [z, h] of face) if (h >= y) return z; return face[face.length - 1][0]; };
@@ -432,7 +436,7 @@ export function buildCliffs(scene) {
       // the river arriving at the brink
       const brink = front(lip), stream = [];
       for (let j = 0; j <= 8; j++) {
-        const zz = lerp(brink + 210, brink + 12, j / 8);
+        const zz = lerp(brink + 210 * S, brink + 12, j / 8);
         stream.push([x, Math.max(heightAt(x, zz), heightAt(x, zz - 12), lip) + 3.2, zz, u, j * 25, c.width * 0.9, 0]);
       }
       run.push(stream);
@@ -449,7 +453,7 @@ export function buildCliffs(scene) {
     setDensity(f) {
       see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2));
       const share = Math.min(1, Math.max(0.45, f + 0.2) * PASS2_TUNE.foliage.density);
-      for (const R of regions.values()) for (const m of R.meshes) m.count = Math.round(m.userData.all * share);
+      for (const R of regions.values()) for (const m of R.meshes) thin(m, share);
     },
     update(t, pos, night) {
       uTime.value = t;
@@ -460,8 +464,12 @@ export function buildCliffs(scene) {
       }
       if (tick++ % 8) return;
       for (const R of regions.values()) {
-        const on = Math.hypot(R.cx - pos.x, R.cz - pos.z) < see + REGION * 0.7;
-        for (const m of R.meshes) m.visible = on;
+        const d = Math.hypot(R.cx - pos.x, R.cz - pos.z) - REGION * 0.7;
+        const on = d < see, close = d < FINE_REACH * see / SEE;
+        for (const m of R.meshes) {
+          m.visible = on;
+          m.count = close ? m.userData.tier.near : m.userData.tier.far;
+        }
       }
     }
   };

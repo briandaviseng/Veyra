@@ -1,11 +1,16 @@
 import * as THREE from 'three';
-import { WORLD, SITES, BIOMES, BIOME_SEEDS, riverX, PASS2_TUNE } from '../config.js';
+import { WORLD, STRETCH, PLAN, BIOMES, BIOME_SEEDS, riverX, PASS2_TUNE } from '../config.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 import { clamp, lerp, smoothstep } from '../utils/math.js';
 import { TEX } from '../utils/textures.js';
 import { rockify } from './rock.js';
-import { riverDist, clearingAt, karstAt, kinglorHeight, cliffSide, westAt } from './kinglor.js';
-import { applyPlateaus, cascadePools, nearWall, edgeDist, FACE, TIERS } from './plateau.js';
+import { plan as land } from './kinglor.js';
+import { plan as rocks, TIERS } from './plateau.js';
+// The ground is shaped in plan metres (see STRETCH); only the queries below the
+// height field speak in drawn metres.
+const { riverDist, clearingAt, karstAt, kinglorHeight, cliffSide, westAt, BASINS } = land;
+const { applyPlateaus, cascadePools, nearWall, edgeDist, FACE } = rocks;
+const S = STRETCH;
 
 const n1 = makeNoise2D(WORLD.seed);
 const n2 = makeNoise2D(WORLD.seed + 1);
@@ -57,7 +62,7 @@ function biomeHeight(id, x, z) {
 function cliffs(x, z, h) {
   if (h <= WORLD.waterY - 6) return 0;
   let keep = 1;
-  for (const list of [SITES.trees, SITES.bases]) for (const s of list) keep = Math.min(keep, smoothstep(150, 340, Math.hypot(x - s.x, z - s.z)));
+  for (const list of [PLAN.sites.trees, PLAN.sites.bases]) for (const s of list) keep = Math.min(keep, smoothstep(150, 340, Math.hypot(x - s.x, z - s.z)));
   const rd = Math.abs(x - riverX(z));
   const region = smoothstep(0.02, 0.24, fbm(n4, x * 0.0006 - 5, z * 0.0006 + 8, 2));
   const m = fbm(n4, x * 0.0019 + 31, z * 0.0019 - 12, 3);
@@ -77,7 +82,7 @@ function northHeight(x, z, w) {
     const c = Math.abs(fbm(n2, x * 0.0019 + 5, z * 0.0019 - 3, 2));
     let ch = smoothstep(0.085, 0.02, c) * wet * smoothstep(70, 35, h);
     if (ch > 0) {
-      for (const list of [SITES.trees, SITES.bases]) for (const s of list) ch *= smoothstep(90, 220, Math.hypot(x - s.x, z - s.z));
+      for (const list of [PLAN.sites.trees, PLAN.sites.bases]) for (const s of list) ch *= smoothstep(90, 220, Math.hypot(x - s.x, z - s.z));
       h = lerp(h, 1, ch);
     }
   }
@@ -90,7 +95,7 @@ function northHeight(x, z, w) {
 }
 
 function rawHeight(x, z, w) {
-  const half = WORLD.half;
+  const half = WORLD.half / S;
   const d = cliffSide(x, z);
   let h;
   if (d < -280) h = applyPlateaus(kinglorHeight(x, z), x, z);
@@ -169,22 +174,72 @@ export async function buildHeightField(onProgress, yieldFrame) {
     const row = iy * N;
     for (let ix = 0; ix < N; ix++) {
       const x = -WORLD.half + ix * STEP;
-      const w = rawWeights(x, z), bw = weightsAt(x, z);
+      const u = x / S, v = z / S;
+      const w = rawWeights(u, v), bw = weightsAt(u, v);
       const k = row + ix;
       BA[k] = bw.a; BB[k] = bw.b; BT[k] = bw.t;
-      H[k] = rawHeight(x, z, w);
-      GV[k] = groveRaw(x, z) * 255;
+      H[k] = rawHeight(u, v, w);
+      GV[k] = groveRaw(u, v) * 255;
     }
     if ((iy & 31) === 0) { onProgress(iy / N); await yieldFrame(); }
   }
+  buildOpen();
   onProgress(1);
+}
+
+// ---------- open ground ----------
+// Scale comes from distance: the forest is held back along the river lanes, at
+// the brinks of drops, on basin floors and in broad glades between the stands.
+const OSTEP = STEP * 3, ON = Math.floor(WORLD.size / OSTEP) + 2;
+let OP = null;
+const RINGS = Array.from({ length: 8 }, (_, i) => [Math.cos(i * Math.PI / 4), Math.sin(i * Math.PI / 4)]);
+function openRaw(x, z) {                  // plan metres
+  const planH = (u, v) => heightAt(u * S, v * S);
+  const h = planH(x, z), south = cliffSide(x, z) < 0;
+  let low = h, around = 0;
+  for (const [c, s] of RINGS) {
+    low = Math.min(low, planH(x + c * 90, z + s * 90));
+    around += planH(x + c * 280, z + s * 280) / 8;
+  }
+  const brink = smoothstep(52, 86, h - low) * 0.92;           // ground falls away close by
+  const bowl = smoothstep(30, 60, around - h) * 0.85;         // walled in on all sides
+  const lane = south ? smoothstep(104, 40, riverDist(x, z)) * 0.94 : 0;
+  const glade = smoothstep(0.34, 0.5, fbm(n1, x * 0.00125 + 31, z * 0.00125 - 17, 2)) * 0.92;
+  let basin = 0;
+  for (const b of BASINS) basin = Math.max(basin, smoothstep(1.15, 0.6, Math.hypot((x - b.x) / b.rx, (z - b.z) / b.rz)) * 0.45);
+  // the first take-off keeps the close, framed banks it had
+  const away = smoothstep(330, 640, Math.hypot(x - PLAN.spawn.x, z - PLAN.spawn.z));
+  return Math.max(brink, bowl, lane, south ? glade : glade * 0.5, basin) * away;
+}
+function buildOpen() {
+  OP = new Uint8Array(ON * ON);
+  for (let j = 0; j < ON; j++) for (let i = 0; i < ON; i++) OP[j * ON + i] = openRaw((-WORLD.half + i * OSTEP) / S, (-WORLD.half + j * OSTEP) / S) * 255;
+}
+export function openAt(x, z) {
+  if (!OP) return 0;
+  const fx = clamp((x + WORLD.half) / OSTEP, 0, ON - 1.001), fz = clamp((z + WORLD.half) / OSTEP, 0, ON - 1.001);
+  const i = fx | 0, j = fz | 0, tx = fx - i, tz = fz - j, k = j * ON + i;
+  return ((OP[k] * (1 - tx) + OP[k + 1] * tx) * (1 - tz) + (OP[k + ON] * (1 - tx) + OP[k + ON + 1] * tx) * tz) / 255;
+}
+
+// smooth 0..1 blotches: where tall stands gather and where they break
+const blot = (i, j, k) => {
+  let h = (Math.imul(i, 374761393) + Math.imul(j, 668265263) + Math.imul(k, 1274126177)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1103515245);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+export function patchNoise(x, z, size, k = 0) {
+  const fx = x / size, fz = z / size, i = Math.floor(fx), j = Math.floor(fz);
+  let tx = fx - i, tz = fz - j;
+  tx = tx * tx * (3 - 2 * tx); tz = tz * tz * (3 - 2 * tz);
+  return lerp(lerp(blot(i, j, k), blot(i + 1, j, k), tx), lerp(blot(i, j + 1, k), blot(i + 1, j + 1, k), tx), tz);
 }
 
 export function fieldReady() { return !!H; }
 
 // EXACT match to the near mesh: each quad splits along (ix,iy+1)-(ix+1,iy).
 export function heightAt(x, z) {
-  if (!H) return rawHeight(x, z, rawWeights(x, z));
+  if (!H) return rawHeight(x / S, z / S, rawWeights(x / S, z / S));
   const fx = clamp((x + WORLD.half) / STEP, 0, SEG - 1e-4);
   const fz = clamp((z + WORLD.half) / STEP, 0, SEG - 1e-4);
   const ix = fx | 0, iz = fz | 0;
@@ -199,7 +254,7 @@ export function slopeAt(x, z) {
   const e = STEP * 0.5;
   const dx = heightAt(x + e, z) - heightAt(x - e, z);
   const dz = heightAt(x, z + e) - heightAt(x, z - e);
-  return Math.sqrt(dx * dx + dz * dz) / (2 * e);
+  return Math.sqrt(dx * dx + dz * dz) / (2 * e) * S;
 }
 
 function nodeOf(x, z) {
@@ -207,23 +262,25 @@ function nodeOf(x, z) {
   const iz = clamp(Math.round((z + WORLD.half) / STEP), 0, SEG);
   return iz * N + ix;
 }
-export function biomeAt(x, z) { return H ? BA[nodeOf(x, z)] : weightsAt(x, z).a; }
+export function biomeAt(x, z) { return H ? BA[nodeOf(x, z)] : weightsAt(x / S, z / S).a; }
 export function biomeWeights(x, z) {
-  if (!H) return weightsAt(x, z);
+  if (!H) return weightsAt(x / S, z / S);
   const k = nodeOf(x, z);
   return { a: BA[k], b: BB[k], t: BT[k] };
 }
 
 // Grove field: tight, closed-canopy cores with rivers, gorges and clearings left open.
-export function groveAt(x, z) { return GV ? GV[nodeOf(x, z)] / 255 : groveRaw(x, z); }
+export function groveAt(x, z) { return GV ? GV[nodeOf(x, z)] / 255 : groveRaw(x / S, z / S); }
 export const forestMask = groveAt;
+// how thickly trees actually stand, once the open ground is taken out
+export function standAt(x, z) { return groveAt(x, z) * (1 - openAt(x, z)); }
 
 const C = {
   deep: new THREE.Color(0x0e3f48), shallow: new THREE.Color(0x3fb3a0),
   silt: new THREE.Color(0x6a7446), beach: new THREE.Color(0xbcae7c),
   snow: new THREE.Color(0xeef2f5), scorch: new THREE.Color(0x241d20),
   riverGrass: new THREE.Color(0x1f8a58), moss: new THREE.Color(0x3a8a3c),
-  meadow: new THREE.Color(0x86b84a),
+  meadow: new THREE.Color(0x86b84a), glade: new THREE.Color(0x66804a),
   soil: new THREE.Color(0x84461f), soilDark: new THREE.Color(0x43200f), soilRim: new THREE.Color(0xa8825a),
   karst: new THREE.Color(0xa89a78), bank: new THREE.Color(0xa8a07c),
   scree: new THREE.Color(0x6e6352), turf: new THREE.Color(0x4f9a34), rubble: new THREE.Color(0x8d8a7c), damp: new THREE.Color(0x1f4a2e)
@@ -238,7 +295,8 @@ const CAN = [[0x17603e, 0x2f9a62], [0x8a7a24, 0xc0a63a], [0x4c8a30, 0x86bc48], [
 const tmpA = new THREE.Color(), tmpB = new THREE.Color();
 
 export function biomeColor(h, slope, x, z, out) {
-  const w = biomeWeights(x, z);
+  const w = biomeWeights(x, z), grove = groveAt(x, z), open = openAt(x, z);
+  x /= S; z /= S;                        // the paint is laid out on the plan
   const macro = fbm(n2, x * 0.0035, z * 0.0035, 3) * 0.5 + 0.5;
   const micro = fbm(n3, x * 0.035, z * 0.035, 2) * 0.5 + 0.5;
   const v = clamp(macro * 0.65 + micro * 0.35, 0, 1);
@@ -247,11 +305,13 @@ export function biomeColor(h, slope, x, z, out) {
   out.lerpColors(tmpB, tmpA, w.t);
 
   if (slope < 0.35 && h > WORLD.waterY + 1) out.lerp(C.moss, smoothstep(0.35, 0.05, slope) * 0.22 * v);
-  const grove = groveAt(x, z);
   const forest = lerp(BIOMES[w.b].forest, BIOMES[w.a].forest, w.t);
-  const cover = grove * forest;
+  const cover = grove * (1 - open) * forest;
   if (h > WORLD.waterY + 2 && slope < 1.15) {
-    if (w.a === 0 || w.a === 6) out.lerp(C.meadow, (1 - smoothstep(0.1, 0.4, cover)) * 0.45);
+    if (w.a === 0 || w.a === 6) {
+      out.lerp(C.meadow, (1 - smoothstep(0.1, 0.4, grove * forest)) * 0.45);
+      out.lerp(C.glade, smoothstep(0.25, 0.8, open) * smoothstep(0.1, 0.4, grove * forest) * (0.4 + 0.3 * micro));
+    }
     if (cover > 0.18) {
       const speck = clamp(fbm(n1, x * 0.047, z * 0.047, 2) * 1.3 + 0.5, 0, 1);
       tmpB.lerpColors(CAN[w.a][0], CAN[w.a][1], speck);
@@ -298,7 +358,7 @@ export function biomeColor(h, slope, x, z, out) {
       out.lerp(tmpB, smoothstep(0.02, 0.35, c));
     }
   }
-  for (const b of SITES.bases) {
+  for (const b of PLAN.sites.bases) {
     const dx = x - b.x, dz = z - b.z;
     if (dx * dx + dz * dz < 12100) out.lerp(C.scorch, smoothstep(110, 40, Math.sqrt(dx * dx + dz * dz)) * 0.9);
   }
@@ -361,7 +421,7 @@ export async function buildTerrain(scene, yieldFrame) {
       const k = iy * N + ix;
       const hl = H[iy * N + Math.max(0, ix - 1)], hr = H[iy * N + Math.min(N - 1, ix + 1)];
       const hd = H[Math.max(0, iy - 1) * N + ix], hu = H[Math.min(N - 1, iy + 1) * N + ix];
-      const slope = Math.sqrt((hr - hl) ** 2 + (hu - hd) ** 2) / (2 * STEP);
+      const slope = Math.sqrt((hr - hl) ** 2 + (hu - hd) ** 2) / (2 * STEP) * S;
       biomeColor(H[k], slope, -WORLD.half + ix * STEP, -WORLD.half + iy * STEP, col);
       colors[k * 3] = col.r; colors[k * 3 + 1] = col.g; colors[k * 3 + 2] = col.b;
     }
@@ -408,7 +468,7 @@ export async function buildTerrain(scene, yieldFrame) {
     const z = -WORLD.half + (j + 0.5) / HS * WORLD.size;
     const h = heightAt(x, z), k = (j * HS + i) * 2;
     const b = BIOMES[biomeAt(x, z)];
-    const canopy = h > WORLD.waterY + 1 ? smoothstep(0.2, 0.6, groveAt(x, z) * b.forest) * 30 : 0;
+    const canopy = h > WORLD.waterY + 1 ? smoothstep(0.2, 0.6, standAt(x, z) * b.forest) * 30 : 0;
     hdata[k] = THREE.DataUtils.toHalfFloat(h); hdata[k + 1] = THREE.DataUtils.toHalfFloat(canopy);
   }
   const heightTex = new THREE.DataTexture(hdata, HS, HS, THREE.RGFormat, THREE.HalfFloatType);

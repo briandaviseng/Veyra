@@ -1,6 +1,6 @@
 // Rock stacks, mossy natural arches, moss curtains, lianas and waterfalls.
 import * as THREE from 'three';
-import { WORLD, SITES, SPAWN, riverX, PASS2_TUNE, PASS4_TUNE } from '../config.js';
+import { WORLD, STRETCH as S, SITES, SPAWN, riverXAt, PASS2_TUNE, PASS4_TUNE } from '../config.js';
 import { KARST, RIDGES, RIVER_SPANS, RING_PATH, mapPoint, riverDist, clearingAt, cliffSide, boundaryZ } from './kinglor.js';
 import { heightAt } from './terrain.js';
 import { nearWall, inFall, edgeDist, GREAT_TREES } from './plateau.js';
@@ -25,7 +25,8 @@ const GREAT_ARCHES = [
   [606, 614, 634, 588, 0.44, 23], [668, 636, 698, 620, 0.55, 24], [640, 570, 672, 568, 0.50, 19]
 ].map(([x1, y1, x2, y2, rise, thick]) => {
   const [ax, az] = mapPoint(x1, y1), [bx, bz] = mapPoint(x2, y2);
-  return { x: (ax + bx) / 2, z: (az + bz) / 2, dx: (bx - ax) / 2, dz: (bz - az) / 2, span: Math.hypot(bx - ax, bz - az), k: rise, thick, great: true };
+  const g = 1.15 / S;
+  return { x: (ax + bx) / 2, z: (az + bz) / 2, dx: (bx - ax) / 2 * g, dz: (bz - az) / 2 * g, span: Math.hypot(bx - ax, bz - az) * g, k: rise, thick: thick * 1.12, great: true };
 });
 // is this spot under one of their feet?
 const underGreat = (x, z, pad) => GREAT_ARCHES.some(a => [-1, 1].some(e => Math.hypot(x - a.x - a.dx * e, z - a.z - a.dz * e) < pad));
@@ -104,6 +105,23 @@ export function topTreeGeo(cards = 80, size = 3) {
   return G.build();
 }
 
+// Two runs of instances in one mesh, the shaping growth first and the fine scrub
+// after it: far away only the first run is drawn, so silhouettes stay and it costs
+// no extra draw call.
+export const FINE_REACH = 900;      // metres beyond its region that fine scrub is drawn
+export function tiered(m, fine) {
+  m.userData.tier = { main: m.count - fine, fine, mats: m.instanceMatrix.array.slice(), cols: m.instanceColor.array.slice(), near: m.count, far: m.count - fine };
+}
+export function thin(m, share) {
+  const T = m.userData.tier, a = Math.round(T.main * share), b = Math.round(T.fine * share);
+  for (const [attr, src, w] of [[m.instanceMatrix, T.mats, 16], [m.instanceColor, T.cols, 3]]) {
+    attr.array.set(src.subarray(0, a * w), 0);
+    attr.array.set(src.subarray(T.main * w, (T.main + b) * w), a * w);
+    attr.needsUpdate = true;
+  }
+  T.far = a; T.near = a + b; m.count = T.near;
+}
+
 export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const rng = mulberry32(9001);
   const noise = makeNoise2D(515);
@@ -130,7 +148,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     for (let made = 0, guard = 0; made < 36 && guard < 900; guard++) {
       const giant = made < 11;
       const a = rng() * TAU, q = Math.pow(rng(), giant ? 0.6 : 0.5);
-      const x = cx + Math.cos(a) * q * 1150, z = cz + Math.sin(a) * q * 800;
+      const x = cx + Math.cos(a) * q * 1150 * S, z = cz + Math.sin(a) * q * 800 * S;
       const R = giant ? randRange(rng, 76, 118) : randRange(rng, 28, 56);
       if (riverDist(x, z) < R * 1.2 + 8 || nearSite(x, z, 150 + R) || nearPath(x, z, R + 90) || crowded(x, z, R) || taken(x, z, R)) continue;
       push(x, z, R, giant ? randRange(rng, 520, 780) : randRange(rng, 220, 440), heightAt(x, z) - 16, 'spire');
@@ -139,17 +157,17 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   }
 
   // bare stacks on the northern plains
-  const north = (x, z, R) => !(cliffSide(x, z) < 260 + R || Math.abs(x - riverX(z)) < 130 + R || nearSite(x, z, 200 + R) || crowded(x, z, R));
+  const north = (x, z, R) => !(cliffSide(x, z) < 260 * S + R || Math.abs(x - riverXAt(z)) < 130 * S + R || nearSite(x, z, 200 + R) || crowded(x, z, R));
   const centres = [];
   while (centres.length < 34) {
     const x = randRange(rng, -limit, limit), z = randRange(rng, -limit, limit);
-    if (cliffSide(x, z) > 400) centres.push([x, z]);
+    if (cliffSide(x, z) > 400 * S) centres.push([x, z]);
   }
   for (const [cx, cz] of centres) {
     let made = 0;
     const want = 4 + (rng() * 7 | 0);
     for (let guard = 0; made < want && guard < 90; guard++) {
-      const x = cx + randRange(rng, -340, 340), z = cz + randRange(rng, -340, 340);
+      const x = cx + randRange(rng, -340, 340) * S, z = cz + randRange(rng, -340, 340) * S;
       const big = rng() < 0.2;
       const R = big ? randRange(rng, 34, 56) : randRange(rng, 11, 28);
       if (!north(x, z, R)) continue;
@@ -165,13 +183,13 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     Math.hypot(x - SPAWN.x, z - SPAWN.z) < 190 + R || nearPath(x, z, R + 70) || crowded(x, z, R) || underGreat(x, z, R + 70) || taken(x, z, R));
   const mound = (x, z, big, tall = 1) => {
     const R = big ? randRange(rng, 48, 78) : randRange(rng, 20, 44);
-    if (cliffSide(x, z) > -110 - R || !fits(x, z, R)) return false;
+    if (cliffSide(x, z) > -110 * S - R || !fits(x, z, R)) return false;
     const h = heightAt(x, z);
     push(x, z, R, (R * randRange(rng, 1.7, 3.3) + 22) * tall, h - 12, 'mound');
     return true;
   };
   for (const e of KARST) {
-    const want = Math.round(Math.PI * e.rx * e.rz * e.d / (165 * 165));
+    const want = Math.round(Math.PI * e.rx * e.rz * e.d / (165 * S * 165 * S));
     let made = 0;
     for (let guard = 0; made < want && guard < want * 8; guard++) {
       const a = rng() * TAU, q = Math.sqrt(rng());
@@ -181,7 +199,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const scatter = (count, x0, x1, z0, z1, tall, ok) => {
     let made = 0;
     for (let guard = 0; made < count && guard < count * 10; guard++) {
-      const x = randRange(rng, x0, x1), z = randRange(rng, z0, z1);
+      const x = randRange(rng, x0, x1) * S, z = randRange(rng, z0, z1) * S;
       if (ok && !ok(x, z)) continue;
       if (mound(x, z, rng() < 0.25, tall)) made++;
     }
@@ -193,11 +211,11 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   scatter(26, -7800, -2800, -8200, -5200, 0.8, (x, z) => heightAt(x, z) < 3);   // sea stacks
 
   // buttresses that break up the face of the great cliff
-  for (let x = -7000; x < 5400; x += randRange(rng, 70, 115)) {
-    const z = boundaryZ(x) + randRange(rng, -25, 20);
+  for (let x = -7000 * S; x < 5400 * S; x += randRange(rng, 70, 115)) {
+    const z = boundaryZ(x) + randRange(rng, -25, 20) * S;
     const R = randRange(rng, 28, 60);
-    if (riverDist(x, z) < R + 30 || Math.abs(x - riverX(z)) < 240 + R || nearSite(x, z, 180 + R) || nearPath(x, z, R + 90) || inFall(x, z, R * 1.3)) continue;
-    const top = heightAt(x, z + 130), base = heightAt(x, z - 100);
+    if (riverDist(x, z) < R + 30 || Math.abs(x - riverXAt(z)) < 240 * S + R || nearSite(x, z, 180 + R) || nearPath(x, z, R + 90) || inFall(x, z, R * 1.3)) continue;
+    const top = heightAt(x, z + 130 * S), base = heightAt(x, z - 100 * S);
     if (top - base < 60) continue;
     push(x, z, R, (top - base) * randRange(rng, 0.66, 1.06) + 14, base - 12, 'mound');
   }
@@ -208,9 +226,9 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     const tall = ridge.h / 290;
     for (let i = 1; i < ridge.pts.length; i++) {
       const [ax, az] = ridge.pts[i - 1], [bx, bz] = ridge.pts[i];
-      const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 150);
+      const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / (150 * S));
       for (let k = 0; k < n; k++) {
-        const t = (k + randRange(rng, 0.15, 0.85)) / n, side = randRange(rng, -130, 130);
+        const t = (k + randRange(rng, 0.15, 0.85)) / n, side = randRange(rng, -130, 130) * S;
         const x = ax + (bx - ax) * t - (bz - az) / len * side, z = az + (bz - az) * t + (bx - ax) / len * side;
         const T = randRange(rng, 13, 24), L = randRange(rng, 55, 105);
         if (taken(x, z, L * 0.7) || riverDist(x, z) < L + 15 || clearingAt(x, z) > 0.05 || nearSite(x, z, 190) || nearPath(x, z, L + 80) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 320) continue;
@@ -230,6 +248,14 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     const tall = p.H * lerp(1, i < 11 ? 1.3 : 0.85, H);
     if (tall < p.H || p.y + tall + 40 < skyFloor(p.x, p.z, p.R)) p.H = tall;
   });
+  // a few go higher still, far enough apart that each one stands alone against the sky
+  const crowns = [];
+  for (const p of pts.filter(p => p.kind === 'spire').sort((a, b) => b.H - a.H)) {
+    if (crowns.length >= 4) break;
+    const tall = p.H * lerp(1, 1.22, H);
+    if (crowns.some(q => Math.hypot(p.x - q.x, p.z - q.z) < 600) || p.y + tall + 40 >= Math.min(skyFloor(p.x, p.z, p.R), WORLD.ceiling - 200)) continue;
+    p.H = tall; crowns.push(p);
+  }
 
   // ---------- the stone, batched per region with a plainer shape far off ----------
   const rockMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, vertexColors: true }), { all: true });
@@ -298,6 +324,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const more = mulberry32(9101), extras = [];
   const extra = (kind, x, y, z, sx, sy = sx, yaw = more() * TAU) => extras.push({ kind, x, y, z, sx, sy, yaw, c: greens[more() * greens.length | 0] });
   const many = (n) => Math.round(n * PASS4_TUNE.scale.ledge);
+  const scrub = (...plant) => { extra(...plant); extras[extras.length - 1].fine = true; };
 
   // Where a plant really meets the rock: the same lumps the stone was built from.
   const skins = { 40: makeNoise2D(40), 41: makeNoise2D(41), 52: makeNoise2D(52), 57: makeNoise2D(57) };
@@ -341,14 +368,14 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       const a = more() * TAU, q = Math.sqrt(more()) * 0.95;
       const { x, y, z } = onSkin(p, a, 0.82 + 0.182 * Math.sqrt(1 - q * q));
       if (p.R > 40 && i < 2) extra('tree', x, y, z, randRange(more, 0.35, 0.6));
-      else extra('garden', x, y - 1, z, randRange(more, 0.4, 0.85));
+      else scrub('garden', x, y - 1, z, randRange(more, 0.4, 0.85));
     }
     for (let i = 0; i < many(Math.min(7, p.R / 11)); i++) {
       const t = randRange(more, 0.25, 0.92), a = more() * TAU;
-      if (i % 2) { const q = onSkin(p, a, t, 1); extra('garden', q.x, q.y, q.z, randRange(more, 0.3, 0.7)); }
+      if (i % 2) { const q = onSkin(p, a, t, 1); scrub('garden', q.x, q.y, q.z, randRange(more, 0.3, 0.7)); }
       else {
         const s = randRange(more, 0.45, 0.8), q = onSkin(p, a, t, 2);
-        extra(more() < 0.5 ? 'curtain' : 'curtain2', q.x, q.y, q.z, s, s * randRange(more, 0.8, 1.6), Math.PI / 2 - q.out);
+        scrub(more() < 0.5 ? 'curtain' : 'curtain2', q.x, q.y, q.z, s, s * randRange(more, 0.8, 1.6), Math.PI / 2 - q.out);
       }
     }
   }
@@ -392,8 +419,8 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
           const a = mid + (i - 1 + more() - 0.5) * 9 / p.R;
           const t = level - onSkin(p, a, level).lump * 5 / 31 + 0.008 + (more() - 0.5) * 0.012;
           const q = onSkin(p, a, t, 1.5);
-          if (i === 1 && c % 2 === 0) { const s = randRange(more, 0.6, 1); extra(band % 2 ? 'curtain' : 'curtain2', q.x, q.y + 1, q.z, s, s * randRange(more, 1, 2), Math.PI / 2 - q.out); }
-          extra('garden', q.x, q.y - 1, q.z, randRange(more, 0.75, 1.4));
+          if (i === 1 && c % 2 === 0) { const s = randRange(more, 0.6, 1); scrub(band % 2 ? 'curtain' : 'curtain2', q.x, q.y + 1, q.z, s, s * randRange(more, 1, 2), Math.PI / 2 - q.out); }
+          scrub('garden', q.x, q.y - 1, q.z, randRange(more, 0.75, 1.4));
         }
       }
     }
@@ -403,7 +430,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     if (p.kind !== 'spire') continue;
     for (let i = 0; i < many(p.H / 20); i++) {
       const t = randRange(more, 0.08, 0.94), q = onSkin(p, more() * TAU, t, 1);
-      extra('garden', q.x, q.y, q.z, randRange(more, 0.4, 0.9));
+      scrub('garden', q.x, q.y, q.z, randRange(more, 0.4, 0.9));
     }
     for (let i = 0; i < Math.round(p.H0 / 14); i++) {
       const t = randRange(rng, 0.1, 0.9), a = rng() * TAU, r = p.R * shape(t);
@@ -432,16 +459,16 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const northTries = [];
   while (northTries.length < 60) {
     const z = randRange(rng, -limit, limit);
-    const t = rng() < 0.5 ? { x: riverX(z), z, yaw: randRange(rng, -0.4, 0.4) } : { x: randRange(rng, -limit, limit), z, yaw: rng() * Math.PI };
-    if (cliffSide(t.x, t.z) > 350) northTries.push({ ...t, span: randRange(rng, 85, 190) });
+    const t = rng() < 0.5 ? { x: riverXAt(z), z, yaw: randRange(rng, -0.4, 0.4) } : { x: randRange(rng, -limit, limit), z, yaw: rng() * Math.PI };
+    if (cliffSide(t.x, t.z) > 350 * S) northTries.push({ ...t, span: randRange(rng, 85, 190) });
   }
   let southN = 0, northN = 0;
   for (const t of tries.concat(northTries)) {
     if (t.south ? southN >= 20 : northN >= 18) continue;
     const { x, z, yaw, span } = t;
     const dx = Math.cos(yaw) * span / 2, dz = -Math.sin(yaw) * span / 2;
-    if (nearSite(x, z, 200 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 420) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
-    if (t.south && (nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 || cliffSide(x, z) > -200)) continue;
+    if (nearSite(x, z, 200 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 420 * S) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
+    if (t.south && (nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 || cliffSide(x, z) > -200 * S)) continue;
     const ya = Math.max(heightAt(x - dx, z - dz), WORLD.waterY - 3), yb = Math.max(heightAt(x + dx, z + dz), WORLD.waterY - 3);
     if (Math.max(ya, yb) > 260 || Math.abs(ya - yb) > 90) continue;
     if (t.south && [-1, -0.5, 0, 0.5, 1].some(e => nearWall(x + dx * e, z + dz * e, 24) || inFall(x + dx * e, z + dz * e, 30) || edgeDist(x + dx * e, z + dz * e, 0) > -40)) continue;
@@ -525,7 +552,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       const t = randRange(more, 0.05, 0.95);
       point(t, q);
       const off = randRange(more, -0.85, 0.85) * radius(t);
-      extra('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, randRange(more, 0.35, 0.7));
+      scrub('garden', q.x + across.x * off, q.y + radius(t) * 0.55, q.z + across.z * off, randRange(more, 0.35, 0.7));
     }
     const yaw = Math.atan2(-a.dz, a.dx);
     for (let i = 0; i < hang; i++) {
@@ -539,7 +566,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       const t = randRange(more, 0.1, 0.9);
       point(t, q);
       const off = randRange(more, -0.85, 0.85) * radius(t), s = randRange(more, 0.55, 1) * (a.great ? 1.2 : 0.8);
-      extra(i % 2 ? 'curtain' : 'curtain2', q.x + across.x * off, q.y - radius(t) * 0.82, q.z + across.z * off, s, s * randRange(more, 1, 2.4), yaw + randRange(more, -0.5, 0.5));
+      scrub(i % 2 ? 'curtain' : 'curtain2', q.x + across.x * off, q.y - radius(t) * 0.82, q.z + across.z * off, s, s * randRange(more, 1, 2.4), yaw + randRange(more, -0.5, 0.5));
     }
   }
 
@@ -554,7 +581,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   // ---------- lianas slung between titans, hung with moss ----------
   const vineMat = new THREE.MeshLambertMaterial({ map: TEX.bark, color: 0x86b878, emissive: 0x0a1c10 });
   const sling = (A, B, thick) => {
-    const mid = A.clone().lerp(B, 0.5); mid.y -= A.distanceTo(B) * 0.2;
+    const mid = A.clone().lerp(B, 0.5); mid.y -= Math.min(52, A.distanceTo(B) * 0.2);
     const curve = new THREE.QuadraticBezierCurve3(A, mid, B);
     region(mid.x, mid.z).vines.push({ g: new THREE.TubeGeometry(curve, 14, thick, 4, false) });
     for (let k = 1; k < 6; k++) {
@@ -566,7 +593,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   const T = flora.titanPts;
   for (let i = 0; i < T.length && slung < 130; i++) for (let j = i + 1; j < T.length && slung < 130; j++) {
     const A = T[i], B = T[j];
-    if (Math.hypot(A.x - B.x, A.z - B.z) < 270 && rng() < 0.75) {
+    if (Math.hypot(A.x - B.x, A.z - B.z) < 270 * S && rng() < 0.75) {
       sling(new THREE.Vector3(A.x, A.h + Math.min(A.sy || A.sc, 1.7) * randRange(rng, 45, 80), A.z), new THREE.Vector3(B.x, B.h + Math.min(B.sy || B.sc, 1.7) * randRange(rng, 45, 80), B.z), 1.3);
       slung++;
     }
@@ -591,6 +618,8 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       shuffle(list, rng);
       // mixed together, so a lower quality setting thins both alike
       if (plus.length) { list.push(...plus); shuffle(list, more); }
+      const fine = list.filter(it => it.fine);
+      if (fine.length) list.splice(0, list.length, ...list.filter(it => !it.fine), ...fine);
       const m = new THREE.InstancedMesh(geos[kind], leafMat, list.length);
       let lo = 1e9, hi = -1e9;
       list.forEach((it, i) => {
@@ -600,7 +629,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
         lo = Math.min(lo, it.y); hi = Math.max(hi, it.y);
       });
       m.boundingSphere = new THREE.Sphere(new THREE.Vector3(R.cx, (lo + hi) / 2, R.cz), Math.hypot(REGION * 0.75, (hi - lo) / 2 + 60));
-      m.userData.all = list.length;
+      tiered(m, fine.length);
       group.add(m); R.meshes.push(m);
     }
     if (R.vines.length) {
@@ -673,7 +702,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     setDensity(f) {
       see = SEE * Math.max(0.6, Math.min(1.15, f + 0.2));
       const share = Math.min(1, Math.max(0.4, f + 0.15) * PASS2_TUNE.foliage.density);
-      for (const R of regions.values()) for (const m of R.meshes) if (m.userData.all) m.count = Math.round(m.userData.all * share);
+      for (const R of regions.values()) for (const m of R.meshes) if (m.userData.tier) thin(m, share);
     },
     update(t, pos) {
       uTime.value = t;
@@ -683,8 +712,12 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
         if (near !== k.near) { k.near = near; k.m.geometry = (near ? k.hi : k.lo)[k.v]; }
       }
       for (const R of regions.values()) {
-        const on = Math.hypot(R.cx - pos.x, R.cz - pos.z) < see + REGION * 0.7;
-        for (const m of R.meshes) m.visible = on;
+        const d = Math.hypot(R.cx - pos.x, R.cz - pos.z) - REGION * 0.7;
+        const on = d < see, close = d < FINE_REACH * see / SEE;
+        for (const m of R.meshes) {
+          m.visible = on;
+          if (m.userData.tier) m.count = close ? m.userData.tier.near : m.userData.tier.far;
+        }
       }
     }
   };

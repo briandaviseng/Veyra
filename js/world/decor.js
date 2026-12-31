@@ -13,7 +13,8 @@ export function buildDecor(scene) {
 
   // Mist banks and light shafts live in a window around the rider and wrap with it.
   const SPAN = 4200;
-  const wrap = (v, c) => c + ((((v - c + SPAN / 2) % SPAN) + SPAN) % SPAN) - SPAN / 2;
+  const wrap = (v, c, span = SPAN) => c + ((((v - c + span / 2) % span) + span) % span) - span / 2;
+  const MSPAN = 6200;      // the banks lie further apart than the shafts of light
 
   const mists = [];
   const mistMat = new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xcfe8e2, transparent: true, opacity: 0.14, depthWrite: false });
@@ -22,7 +23,7 @@ export function buildDecor(scene) {
     const s = 300 + rng() * 420, high = i % 3 === 0;          // every third one is a thin upper wisp
     sp.material.rotation = (rng() - 0.5) * 0.08;
     group.add(sp);
-    mists.push({ sp, s: high ? s * 0.62 : s, high, x: rng() * SPAN, z: rng() * SPAN, lift: high ? 30 + rng() * 34 : 5 + rng() * 18, y0: 0, valley: 0, ph: rng() * TAU, on: true });
+    mists.push({ sp, s: high ? s * 0.62 : s, high, x: rng() * MSPAN, z: rng() * MSPAN, lift: high ? 22 + rng() * 26 : 5 + rng() * 14, y0: 0, valley: 0, ph: rng() * TAU, on: true });
   }
 
   const rays = [];
@@ -49,7 +50,7 @@ export function buildDecor(scene) {
   const puffs = [];
   // three shades, so a bank reads as a lit top over a greyer belly
   const puffMats = [0.82, 0.93, 1.04].map(shade => Object.assign(new THREE.SpriteMaterial({ map: TEX.cloud, color: 0xf4f8fb, transparent: true, opacity: 0.6, depthWrite: false }), { userData: { shade } }));
-  const PSPAN = 9000;
+  const PSPAN = 13000;
   for (let c = 0; c < 26; c++) {
     const cx = rng() * PSPAN, cz = rng() * PSPAN, cy = 430 + rng() * 330;
     for (let i = 0; i < 5; i++) {
@@ -118,7 +119,7 @@ export function buildDecor(scene) {
         m.opacity = Math.min(1, 0.6 * M.puffs);
       }
       for (const o of [...mists, ...rays]) {
-        const x = wrap(o.x, pos.x), z = wrap(o.z, pos.z);
+        const span = o.sp ? MSPAN : SPAN, x = wrap(o.x, pos.x, span), z = wrap(o.z, pos.z, span);
         if (Math.abs(x - o.x) > 1 || Math.abs(z - o.z) > 1) settle(o, x, z);
       }
       // the banks take the colour of the air, warmed by a low sun

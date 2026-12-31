@@ -2,7 +2,7 @@
 // Four weathered shapes, instanced at every size from boulder to half a
 // kilometre, grown over with trees and trailing vines.
 import * as THREE from 'three';
-import { WORLD, ISLANDS } from '../config.js';
+import { WORLD, STRETCH, ISLANDS } from '../config.js';
 import { heightAt } from './terrain.js';
 import { mapPoint } from './kinglor.js';
 import { foliageMaterial } from './foliage.js';
@@ -245,7 +245,7 @@ function layout(rng) {
   const scatter = (want, r0, r1) => {
     for (let made = 0, guard = 0; made < want && guard < want * 12; guard++) {
       const a = rng() * TAU, q = Math.pow(rng(), 0.8);
-      const x = cx + Math.cos(a) * q * 3100, z = cz + Math.sin(a) * q * 2400;
+      const x = cx + Math.cos(a) * q * 3100 * STRETCH, z = cz + Math.sin(a) * q * 2400 * STRETCH;
       const R = lerp(r0, r1, rng() * rng()), v = rng() * 4 | 0;
       // a few hang just over the treetops; most ride far above them
       const h = rng(), y = h < 0.13 ? randRange(rng, 230, 340) : h < 0.72 ? randRange(rng, 430, 740) : randRange(rng, 740, 1150);
