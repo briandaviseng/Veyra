@@ -1,7 +1,11 @@
-// Central tuning + world layout for VEYRA — a 16.8 km world across eight biomes.
+// Central tuning + world layout for VEYRA — a 21.8 km world across eight biomes.
+
+// The map is authored in "plan" metres and drawn STRETCH times wider. Heights and
+// the size of things stay as they are; the country between them grows.
+export const STRETCH = 1.3;
 export const WORLD = {
-  size: 16800, half: 8400, waterY: 5.5,
-  bounds: 7900, ceiling: 1650,
+  size: 16800 * STRETCH, half: 8400 * STRETCH, waterY: 5.5,
+  bounds: 7900 * STRETCH, ceiling: 1650,
   dayLength: 1200,
   seed: 1337,
   fieldSeg: 768,
@@ -18,8 +22,13 @@ export const riverX = (z) => {
   return -467 * (1 - k) + K * (480 * Math.sin(z / K * 0.00075) + 260 * Math.sin(z / K * 0.0003 + 2.1)) * k;
 };
 
+// the same river, in drawn metres
+export const riverXAt = (z) => riverX(z / STRETCH) * STRETCH;
+const drawn = (o) => ({ ...o, x: o.x * STRETCH, z: o.z * STRETCH });
+
 // First take-off: over a river junction in Kinglor, looking north to the cliff.
-export const SPAWN = { x: -930, y: 46, z: -1760, yaw: 0 };
+const PLAN_SPAWN = { x: -930, y: 46, z: -1760, yaw: 0 };
+export const SPAWN = drawn(PLAN_SPAWN);
 
 export const BIOMES = [
   { name: 'Kinglor Rainforest',  ga: 0x1f4528, gb: 0x2a5731, rock: 0x6b675f, tint: 0xe6e8e4, fern: 0x3f6b36, base: 16, amp: 34, ridge: 0,   forest: 1.00, shroom: true },
@@ -59,10 +68,10 @@ const CHAINS = [
     { x: 2100, z: 1300, y: 452, r: 150 }
   ]
 ];
-export const ISLAND_CHAINS = CHAINS.map(c => c.map(i => ({ x: i.x * K, z: i.z * K, y: i.y, r: i.r * 1.25 })));
+export const ISLAND_CHAINS = CHAINS.map(c => c.map(i => ({ x: i.x * K * STRETCH, z: i.z * K * STRETCH, y: i.y, r: i.r * 1.25 })));
 export const ISLANDS = ISLAND_CHAINS.flat();
 
-export const SITES = {
+const PLAN_SITES = {
   trees: [
     { x: 876, z: -4230, name: 'Aylora of the Vale' },
     { x: 2400, z: 3000, name: 'Aylora of the Golden Field' },
@@ -80,9 +89,11 @@ export const SITES = {
     { x: 1400, z: 6600, name: 'Harvester KX-12' },
     { x: -5139, z: -5634, name: 'Dredge Platform SL-4' },
     { x: 3095, z: -5040, name: 'Logger Camp TN-8' }
-  ],
-  islands: ISLANDS
+  ]
 };
+export const SITES = { trees: PLAN_SITES.trees.map(drawn), bases: PLAN_SITES.bases.map(drawn), islands: ISLANDS };
+// what the ground is shaped from, before it is drawn wider
+export const PLAN = { sites: PLAN_SITES, spawn: PLAN_SPAWN };
 
 // Titans and spirit seeds are placed once; everything else streams in around the rider.
 export const FLORA = {
@@ -152,7 +163,7 @@ export const QUALITY = {
 };
 
 // Pitch is throttle. Dives build and KEEP speed; brake is its own control.
-// Paced to the map: a level glide (about 46 km/h) takes some 22 minutes to cross it.
+// Paced to the map: a level glide (about 46 km/h) takes some 28 minutes to cross it.
 export const FLIGHT = {
   base: 13, min: 2.2, max: 72,
   flapImpulse: 9, flapCost: 7, flapDiveBonus: 0.95,
