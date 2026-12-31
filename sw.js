@@ -1,6 +1,6 @@
-/* VEYRA service worker v3.7.0 — the Kinglor forest at true scale,
-   canopy you can fly under. Purges older caches; SWR for same-origin assets. */
-const VERSION = 'veyra-v3.7.0';
+/* VEYRA service worker v3.8.0 — a wider land: open gorges and basins,
+   landmarks spread apart, distance in layers. Purges older caches; SWR for same-origin assets. */
+const VERSION = 'veyra-v3.8.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
