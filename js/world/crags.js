@@ -145,7 +145,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   // Rising Spires: great slender towers of rock standing far out of the canopy
   {
     const [cx, cz] = mapPoint(882, 803);
-    for (let made = 0, guard = 0; made < 36 && guard < 900; guard++) {
+    for (let made = 0, guard = 0; made < 52 && guard < 1500; guard++) {
       const giant = made < 11;
       const a = rng() * TAU, q = Math.pow(rng(), giant ? 0.6 : 0.5);
       const x = cx + Math.cos(a) * q * 1150 * S, z = cz + Math.sin(a) * q * 800 * S;
@@ -159,7 +159,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   // bare stacks on the northern plains
   const north = (x, z, R) => !(cliffSide(x, z) < 260 * S + R || Math.abs(x - riverXAt(z)) < 130 * S + R || nearSite(x, z, 200 + R) || crowded(x, z, R));
   const centres = [];
-  while (centres.length < 34) {
+  while (centres.length < 52) {
     const x = randRange(rng, -limit, limit), z = randRange(rng, -limit, limit);
     if (cliffSide(x, z) > 400 * S) centres.push([x, z]);
   }
@@ -189,7 +189,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     return true;
   };
   for (const e of KARST) {
-    const want = Math.round(Math.PI * e.rx * e.rz * e.d / (165 * S * 165 * S));
+    const want = Math.round(Math.PI * e.rx * e.rz * e.d / (165 * 165));
     let made = 0;
     for (let guard = 0; made < want && guard < want * 8; guard++) {
       const a = rng() * TAU, q = Math.sqrt(rng());
@@ -204,11 +204,11 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       if (mound(x, z, rng() < 0.25, tall)) made++;
     }
   };
-  scatter(110, -2600, 5200, -8100, -6900, 1.0);                       // southern rim
-  scatter(70, 5400, 7300, -6800, -300, 1.5);                          // western heights
-  scatter(34, -5800, 4800, -6400, -900, 0.75);                        // lone sentinels
-  scatter(16, -4300, -1500, -7100, -5300, 1.0);                       // footstones round the Spires
-  scatter(26, -7800, -2800, -8200, -5200, 0.8, (x, z) => heightAt(x, z) < 3);   // sea stacks
+  scatter(175, -2600, 5200, -8100, -6900, 1.0);                       // southern rim
+  scatter(112, 5400, 7300, -6800, -300, 1.5);                          // western heights
+  scatter(56, -5800, 4800, -6400, -900, 0.75);                        // lone sentinels
+  scatter(26, -4300, -1500, -7100, -5300, 1.0);                       // footstones round the Spires
+  scatter(40, -7800, -2800, -8200, -5200, 0.8, (x, z) => heightAt(x, z) < 3);   // sea stacks
 
   // buttresses that break up the face of the great cliff
   for (let x = -7000 * S; x < 5400 * S; x += randRange(rng, 70, 115)) {
@@ -226,7 +226,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     const tall = ridge.h / 290;
     for (let i = 1; i < ridge.pts.length; i++) {
       const [ax, az] = ridge.pts[i - 1], [bx, bz] = ridge.pts[i];
-      const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / (150 * S));
+      const len = Math.hypot(bx - ax, bz - az), n = Math.ceil(len / 150);
       for (let k = 0; k < n; k++) {
         const t = (k + randRange(rng, 0.15, 0.85)) / n, side = randRange(rng, -130, 130) * S;
         const x = ax + (bx - ax) * t - (bz - az) / len * side, z = az + (bz - az) * t + (bx - ax) / len * side;
@@ -464,16 +464,34 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   }
   let southN = 0, northN = 0;
   for (const t of tries.concat(northTries)) {
-    if (t.south ? southN >= 20 : northN >= 18) continue;
+    if (t.south ? southN >= 30 : northN >= 28) continue;
     const { x, z, yaw, span } = t;
     const dx = Math.cos(yaw) * span / 2, dz = -Math.sin(yaw) * span / 2;
-    if (nearSite(x, z, 200 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 420 * S) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
+    if (nearSite(x, z, 200 + span / 2) || arches.some(a => Math.hypot(a.x - x, a.z - z) < 440) || pts.some(p => Math.hypot(p.x - x, p.z - z) < span / 2 + p.R + 30)) continue;
     if (t.south && (nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 || cliffSide(x, z) > -200 * S)) continue;
     const ya = Math.max(heightAt(x - dx, z - dz), WORLD.waterY - 3), yb = Math.max(heightAt(x + dx, z + dz), WORLD.waterY - 3);
     if (Math.max(ya, yb) > 260 || Math.abs(ya - yb) > 90) continue;
     if (t.south && [-1, -0.5, 0, 0.5, 1].some(e => nearWall(x + dx * e, z + dz * e, 24) || inFall(x + dx * e, z + dz * e, 30) || edgeDist(x + dx * e, z + dz * e, 0) > -40)) continue;
     arches.push({ x, z, dx, dz, span, ya, yb, rise: span * randRange(rng, 0.46, 0.7), thick: span * randRange(rng, 0.065, 0.1), seed: arches.length });
     if (t.south) southN++; else northN++;
+  }
+  // thin, root-like arches over the forest: something near to fly under, everywhere
+  for (let guard = 0, made = 0; made < 38 && guard < 2600; guard++) {
+    const x = randRange(rng, -6400, 6200) * S, z = randRange(rng, -7600, -1500) * S;
+    const span = randRange(rng, 190, 380), yaw = rng() * Math.PI, thick = randRange(rng, 5, 8.5);
+    const dx = Math.cos(yaw) * span / 2, dz = -Math.sin(yaw) * span / 2;
+    if (cliffSide(x, z) > -200 * S || nearSite(x, z, 200 + span / 2) || nearPath(x, z, span / 2 + 60) || Math.hypot(x - SPAWN.x, z - SPAWN.z) < 300 + span / 2) continue;
+    if (arches.some(a => Math.hypot(a.x - x, a.z - z) < 460)) continue;
+    const along = [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1];
+    if (along.some(e => nearWall(x + dx * e, z + dz * e, 24) || inFall(x + dx * e, z + dz * e, 30) || edgeDist(x + dx * e, z + dz * e, 0) > -40)) continue;
+    // clear of the rock and of the titans' trunks
+    if (along.some(e => pts.some(p => Math.hypot(p.x - x - dx * e, p.z - z - dz * e) < p.R + thick + 24)
+      || flora.titanPts.some(p => Math.hypot(p.x - x - dx * e, p.z - z - dz * e) < 13 * p.sc + thick + 10))) continue;
+    const ya = Math.max(heightAt(x - dx, z - dz), WORLD.waterY - 3), yb = Math.max(heightAt(x + dx, z + dz), WORLD.waterY - 3);
+    const rise = span * randRange(rng, 0.3, 0.48);
+    if (Math.max(ya, yb) > 260 || Math.abs(ya - yb) > 90 || Math.max(ya, yb) + rise + 40 > skyFloor(x, z, span / 2)) continue;
+    arches.push({ x, z, dx, dz, span, ya, yb, rise, thick, slim: true, seed: arches.length });
+    made++;
   }
   for (const g of GREAT_ARCHES) {
     const ya = Math.max(heightAt(g.x - g.dx, g.z - g.dz), WORLD.waterY - 3), yb = Math.max(heightAt(g.x + g.dx, g.z + g.dz), WORLD.waterY - 3);
@@ -483,6 +501,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     arches.push({ ...g, ya, yb, rise, seed: arches.length });
   }
   const paleMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [1.38, 1.28, 1.12] });
+  const rootMat = rockify(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.95, side: THREE.DoubleSide, vertexColors: true }), { all: true, tint: [0.86, 0.92, 0.66] });
   const archParts = new Map();
   for (const a of arches) {
     const SEG = a.great ? 72 : 34, RAD = a.great ? 16 : 9, an = makeNoise2D(900 + a.seed);
@@ -504,7 +523,8 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       for (let j = 0; j <= RAD; j++) {
         const g = (j % RAD) / RAD * TAU;
         // the great ones are knotted and ribbed, like old bone or root
-        const ribs = a.great ? Math.pow(Math.abs(Math.sin(t * a.span * 0.055 + Math.sin(g * 2) * 1.2)), 6) * 0.22 : 0;
+        const ribs = a.great ? Math.pow(Math.abs(Math.sin(t * a.span * 0.055 + Math.sin(g * 2) * 1.2)), 6) * 0.22
+          : a.slim ? Math.pow(Math.abs(Math.sin(t * a.span * 0.07 + g * 2)), 3) * 0.3 : 0;        // twisted like a vine
         const rough = fbm(an, i * 0.34 + Math.cos(g) * 1.3, Math.sin(g) * 1.3, 3);
         N.copy(across).multiplyScalar(Math.cos(g) * 1.15).addScaledVector(B, Math.sin(g) * 0.85);
         // level beds cut across the whole curve, so they read as layered stone
@@ -526,7 +546,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
     g.setAttribute('color', new THREE.Float32BufferAttribute(shadeCol, 3));
     g.setIndex(idx);
     g.computeVertexNormals();
-    const m = new THREE.Mesh(g, a.great ? paleMat : rockMat);
+    const m = new THREE.Mesh(g, a.great ? paleMat : a.slim ? rootMat : rockMat);
     m.material.side = THREE.DoubleSide;
     g.computeBoundingSphere();
     m.receiveShadow = true; m.castShadow = true;
@@ -541,7 +561,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
       colliders.push({ kind: 'sphere', pos: point(t, new THREE.Vector3()), r: radius(t) * 0.92 });
     }
     // moss on the back of the arch, curtains beneath it
-    const moss = a.great ? Math.round(a.span / 9) : 26, hang = a.great ? Math.round(a.span / 8) : 22, long = a.great ? 1.8 : 1;
+    const moss = a.great ? Math.round(a.span / 9) : a.slim ? 14 : 26, hang = a.great ? Math.round(a.span / 8) : a.slim ? 12 : 22, long = a.great ? 1.8 : a.slim ? 1.3 : 1;
     for (let i = 0; i < moss; i++) {
       const t = randRange(rng, 0.06, 0.94);
       point(t, q);
@@ -591,7 +611,7 @@ export function buildCrags(scene, flora, skyFloor = () => Infinity) {
   };
   let slung = 0;
   const T = flora.titanPts;
-  for (let i = 0; i < T.length && slung < 130; i++) for (let j = i + 1; j < T.length && slung < 130; j++) {
+  for (let i = 0; i < T.length && slung < 230; i++) for (let j = i + 1; j < T.length && slung < 230; j++) {
     const A = T[i], B = T[j];
     if (Math.hypot(A.x - B.x, A.z - B.z) < 270 * S && rng() < 0.75) {
       sling(new THREE.Vector3(A.x, A.h + Math.min(A.sy || A.sc, 1.7) * randRange(rng, 45, 80), A.z), new THREE.Vector3(B.x, B.h + Math.min(B.sy || B.sc, 1.7) * randRange(rng, 45, 80), B.z), 1.3);

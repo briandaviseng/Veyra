@@ -3,7 +3,7 @@
 // that pools low, and warmth in the air toward the sun.
 import * as THREE from 'three';
 import { WORLD, PASS1_TUNE, PASS4_TUNE } from '../config.js';
-import { heightAt, standAt, biomeAt } from './terrain.js';
+import { heightAt, groveAt, biomeAt } from './terrain.js';
 import { falls, CASCADES } from './plateau.js';
 import { makeNoise2D, fbm } from '../utils/noise.js';
 
@@ -104,7 +104,9 @@ export const AIR_GLSL = `
     float low = exp(-rise * (1.25 + uAirDepth.z * mix(0.8, -0.1, pool)));
     float wisp = texture2D(uCloudMap, w.xz / 900.0 + uAirT.x * vec2(0.0021, 0.0009)).g;
     float reach = 1.0 - exp(-max(dist - 130.0, 0.0) * 0.0021);
-    return clamp(low * reach * mix(0.28 - 0.18 * uAirDepth.z, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8);
+    // a shallow layer: thick seen along it, easy to see through from above
+    float steep = smoothstep(0.07, 0.45, (cameraPosition.y - w.y) / max(dist, 1.0));
+    return clamp(low * reach * mix(0.28 - 0.18 * uAirDepth.z, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8) * (1.0 - 0.55 * steep);
   }
   float airShade(vec3 w){
     if (uAirSun.w <= 0.001) return 0.0;
@@ -202,7 +204,7 @@ export function paintShade(discs, forestOf) {
     const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
     const h = heightAt(x, z), k = (j * MAP + i) * 4;
     mapData[k] = 0; mapData[k + 1] = 0;
-    const cover = h > WORLD.waterY + 1 ? standAt(x, z) * forestOf(biomeAt(x, z)) : 0;
+    const cover = h > WORLD.waterY + 1 ? groveAt(x, z) * forestOf(biomeAt(x, z)) : 0;
     mapData[k + 2] = Math.max(0, Math.min(255, (cover - 0.25) * 2 * 255));
     mapData[k + 3] = Math.max(0, Math.min(255, h / 600 * 255));
     // water counts fully, ground just above it partly

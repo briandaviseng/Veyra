@@ -277,9 +277,9 @@ export function buildWildlife(scene, islands) {
       else herd('sailback', s, 6 + ((rng() * 9) | 0), 46, 0.9, 1.7);
     }
     const shore = findSpot(rng, x0, z0, (x, z, h) => h > WORLD.waterY - 2.5 && h < WORLD.waterY + 1.2);
-    if (shore && rng() < 0.75) herd('strider', shore, 4 + ((rng() * 7) | 0), 40, 0.8, 1.35, true);
+    if (shore && rng() < 0.85) herd('strider', shore, 4 + ((rng() * 7) | 0), 40, 0.8, 1.35, true);
 
-    const nFlock = rng() < 0.75 ? 1 + (rng() < 0.3 ? 1 : 0) : 0;
+    const nFlock = rng() < 0.86 ? 1 + (rng() < 0.42 ? 1 : 0) : 0;
     for (let f = 0; f < nFlock; f++) {
       const x = x0 + rng() * CELL, z = z0 + rng() * CELL;
       const col = pickCol(rng, 'skimmer');

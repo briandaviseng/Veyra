@@ -2,7 +2,7 @@
 // streamed forest that fills everything between them.
 import * as THREE from 'three';
 import { WORLD, STRETCH, SITES, BIOMES, FLORA, SPAWN, PASS3_TUNE, PASS4_TUNE } from '../config.js';
-import { heightAt, slopeAt, groveAt, biomeAt, openAt, patchNoise } from './terrain.js';
+import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
 import { TEX } from '../utils/textures.js';
 import { mulberry32, randRange, clamp, lerp, TAU } from '../utils/math.js';
 import { RING_PATH } from './kinglor.js';
@@ -93,16 +93,14 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
   }
   const homeCount = titanPts.length;
   // a few more than asked for: the heroes clear their own ground afterwards
-  for (let guard = 0; titanPts.length < FLORA.giants + 44 && guard < 600000; guard++) {
+  for (let guard = 0; titanPts.length < FLORA.giants + 44 && guard < 900000; guard++) {
     const x = randRange(rng, -half + 900, half - 900), z = randRange(rng, -half + 900, half - 900);
     const h = heightAt(x, z);
     if (h < WORLD.waterY + 3 || h > 220 || slopeAt(x, z) > 0.55) continue;
     const b = biomeAt(x, z);
     if (!(b === 0 || b === 3 || b === 6 || b === 7)) continue;
     if (groveAt(x, z) < 0.4) continue;
-    // separate stands with open country between them
-    if (openAt(x, z) > 0.45 || patchNoise(x, z, 1400, 77) < 0.3) continue;
-    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 205 * 205)) continue;
+    if (titanPts.some(p => (p.x - x) ** 2 + (p.z - z) ** 2 < 178 * 178)) continue;
     if (nearWall(x, z, 70) || inFall(x, z, 60) || GREAT_TREES.some(t => Math.hypot(x - t.x, z - t.z) < 440)) continue;
     if (SITES.trees.some(s => Math.hypot(x - s.x, z - s.z) < 130) || SITES.bases.some(s => Math.hypot(x - s.x, z - s.z) < 170)) continue;
     titanPts.push({ x, z, h, b, v: titanPts.length % 3, sc: randRange(rng, 1.05, 1.7), rot: rng() * TAU });
@@ -278,9 +276,9 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
   const heroes = [];
   const order = titanPts.map((p, i) => i).slice(homeCount).sort((a, b) => (a * 0.618) % 1 - (b * 0.618) % 1);
   for (const i of order) {
-    if (!(H > 0) || heroes.length >= 34) break;
+    if (!(H > 0) || heroes.length >= 52) break;
     const p = titanPts[i];
-    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 850)) continue;
+    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 720)) continue;
     const u = (i * 0.618) % 1, w = (i * 0.381) % 1;
     const sc = lerp(p.sc, 1.9 + u * 0.35, H), sy = lerp(p.sc, 2.65 + w * 0.6, H);
     const trunk = 12.5 * sc * (TITAN_R_TOP + TITAN_R_SPAN), top = p.h + 125 * sy;
@@ -292,11 +290,11 @@ export async function buildFlora(scene, onProgress, yieldFrame, skyFloor = () =>
     p.sc = sc; p.sy = sy; p.v = 3; p.hero = true;
     heroes.push(p);
   }
-  // each hero gets its own ground, and the rest stand lower so it can tower
-  const lower = lerp(1, 0.84, H);
+  // each hero has its own crown space, and the rest stand a step lower so it can tower
+  const lower = lerp(1, 0.9, H);
   const kept = titanPts.filter((p, i) => {
     if (i < homeCount || p.hero) return true;
-    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 340)) return false;
+    if (heroes.some(o => Math.hypot(o.x - p.x, o.z - p.z) < 175)) return false;
     p.sc *= lower; p.sy = p.sc;
     return true;
   });

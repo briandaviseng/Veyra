@@ -11,6 +11,7 @@ import { paintShade, paintIsles, updateAir } from './haze.js';
 import { setSurfaceQuality } from './rock.js';
 import { setFoliageQuality } from './foliage.js';
 import { buildCanopy } from './canopy.js';
+import { falls, CASCADES } from './plateau.js';
 import { buildRange, skyFloor } from './range.js';
 import { buildCliffs } from './cliffs.js';
 import { buildHometrees } from './hometree.js';
@@ -41,6 +42,9 @@ export async function buildWorld(scene, renderer, onProgress) {
   const hometrees = buildHometrees(scene);
   onProgress(0.72, 'Raising the high canopy…'); await yieldFrame();
   flora.forest.avoid(crags.pillars);
+  // arch feet and the basins under the falls get their own ring of growth
+  flora.forest.frame(crags.arches.flatMap(a => [-1, 1].map(e => ({ x: a.x + a.dx * e, z: a.z + a.dz * e, r0: a.thick * 2.2, r1: a.thick * 2.2 + (a.great ? 190 : 80) })))
+    .concat(falls().concat(CASCADES).map(f => ({ x: f.pool.x, z: f.pool.z, r0: f.pool.r, r1: f.pool.r + 170 }))));
   const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars, seeds: flora.seeds.list, skyFloor });
   flora.forest.avoid(canopy.heroes.map(t => ({ x: t.x, z: t.z, R: 55 })));
   paintShade(canopy.discs().concat(hometrees.discs), (b) => BIOMES[b].forest);

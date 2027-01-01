@@ -3,7 +3,7 @@
 // Also the tall curling tendrils that stand above the forest roof.
 import * as THREE from 'three';
 import { WORLD, STRETCH, SITES, SPAWN, PASS4_TUNE } from '../config.js';
-import { heightAt, slopeAt, groveAt, openAt, patchNoise } from './terrain.js';
+import { heightAt, slopeAt, groveAt } from './terrain.js';
 import { riverDist, clearingAt, cliffSide, RING_PATH } from './kinglor.js';
 import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
@@ -163,14 +163,14 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
       avoid.get(k).push([x, z, r * r]);
     }
   };
-  // the landmarks keep their own ground clear
-  for (const t of titans) stamp(t.x, t.z, (t.hero ? 120 : 55) * t.sc);
+  // trunks keep clear of the titans and the rock
+  for (const t of titans) stamp(t.x, t.z, (t.hero ? 68 : 55) * t.sc);
   for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 6);
   for (const t of SITES.trees) stamp(t.x, t.z, 150);
   for (const t of SITES.bases) stamp(t.x, t.z, 220);
-  for (const p of pillars) stamp(p.x, p.z, p.R * 1.35 + 45);
+  for (const p of pillars) stamp(p.x, p.z, p.R * 1.2 + 26);
   for (const [x, z] of RING_PATH) stamp(x, z, 34);
-  stamp(SPAWN.x, SPAWN.z, 100);
+  stamp(SPAWN.x, SPAWN.z, 92);
   const blocked = (x, z) => (avoid.get(akey(x, z)) || []).some(([ax, az, r2]) => (x - ax) ** 2 + (z - az) ** 2 < r2);
 
   const cells = new Map(), buckets = new Map(), trees = [];
@@ -209,9 +209,7 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     // a few stand far above everything, each with sky around it
     let hero = H > 0 && u6 > 0.972 && !nearRings(x, z, 130) && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 280
       && heroes.every(o => Math.hypot(x - o.x, z - o.z) > 540) && h + (2.05 + u5 * 0.45) * 120 < skyFloor(x, z, 90);
-    // the rest hold to the stands, and leave the open ground open
-    const start = Math.hypot(x - SPAWN.x, z - SPAWN.z) < 650;
-    if (!hero && (openAt(x, z) > 0.3 || hsh(i, j, 3) > (start || patchNoise(x, z, 620, 40) > 0.42 ? 0.96 : 0.52))) continue;
+    if (!hero && hsh(i, j, 3) > 0.91) continue;          // the roof is all but closed
     let sc = lerp(0.8 + u5 * 0.45, 0.68 + Math.pow(u5, 1.3) * 0.38, F);
     if (hero) sc = lerp(sc + 0.3, 2.05 + u5 * 0.45, H);
     else if (u6 > 0.95) sc += lerp(0.3, 0.12, F);
@@ -222,8 +220,8 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     if (hero) heroes.push(t);
   }
   for (const t of list) {
-    // nothing crowds the foot of a giant
-    if (!t.hero && heroes.some(o => Math.abs(t.x - o.x) < 190 && Math.abs(t.z - o.z) < 190 && Math.hypot(t.x - o.x, t.z - o.z) < 190)) continue;
+    // a little room at the foot of a giant, and the forest right up to it
+    if (!t.hero && heroes.some(o => Math.abs(t.x - o.x) < 100 && Math.abs(t.z - o.z) < 100 && Math.hypot(t.x - o.x, t.z - o.z) < 100)) continue;
     trees.push(t);
     cells.set(bkey(t.i, t.j), t);
     bucket(t.x, t.z).trees.push(t);
@@ -231,7 +229,7 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
   // tendrils lean out over the water margins
   const rng = mulberry32(6161);
   let made = 0;
-  for (let guard = 0; made < 380 && guard < 40000; guard++) {
+  for (let guard = 0; made < 700 && guard < 90000; guard++) {
     const x = (-7400 + rng() * 13000) * STRETCH, z = (-8000 + rng() * 8000) * STRETCH;
     if (cliffSide(x, z) > -90 * STRETCH) continue;
     const r = riverDist(x, z), h = heightAt(x, z);

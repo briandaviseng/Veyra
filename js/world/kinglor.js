@@ -252,9 +252,9 @@ function plan_kinglorHeight(x, z) {
     if (braid > 0) h = lerp(h, 2.6, braid);
   }
   h = lerp(h, -4.5, smoothstep(17, -13, r));
-  if (r < -30) {
-    const isl = fbm(n3, x * 0.0105, z * 0.0105, 2);
-    if (isl > 0.16) h = lerp(h, 9, smoothstep(0.16, 0.32, isl) * smoothstep(-30, -68, r));
+  if (r < -17) {
+    const isl = fbm(n3, x * 0.0088, z * 0.0088, 2);
+    if (isl > 0.08) h = lerp(h, 8.2 + smoothstep(0.14, 0.42, isl) * 4.5, smoothstep(0.08, 0.26, isl) * smoothstep(-17, -40, r));
   }
 
   // the delta runs out into open sea

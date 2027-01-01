@@ -3,8 +3,8 @@
 // with three levels of detail so the canopy can be dense and the map huge.
 import * as THREE from 'three';
 import { WORLD, STRETCH, SITES, BIOMES, PASS4_TUNE } from '../config.js';
-import { heightAt, slopeAt, groveAt, biomeAt, openAt } from './terrain.js';
-import { clearingAt, cliffSide } from './kinglor.js';
+import { heightAt, slopeAt, groveAt, biomeAt } from './terrain.js';
+import { clearingAt, cliffSide, riverDist, RING_PATH } from './kinglor.js';
 import { nearWall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
 import { mulberry32, lerp, TAU } from '../utils/math.js';
@@ -241,7 +241,7 @@ export function buildForest(scene, titans) {
       block.get(k).push([x, z, r * r]);
     }
   };
-  for (const t of titans) stamp(t.x, t.z, (t.hero ? 46 : 15) * t.sc);
+  for (const t of titans) stamp(t.x, t.z, (t.hero ? 30 : 15) * t.sc);
   for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 2.9);
   for (const t of SITES.trees) stamp(t.x, t.z, 55);
   for (const t of SITES.bases) stamp(t.x, t.z, 115 * STRETCH);     // the scorched ground grew too
@@ -250,6 +250,35 @@ export function buildForest(scene, titans) {
     if (!list) return false;
     for (const [bx, bz, r2] of list) if ((x - bx) ** 2 + (z - bz) ** 2 < r2) return true;
     return false;
+  };
+
+  // ---------- framing growth ----------
+  // River banks, the lips of drops, fall basins and arch feet carry a closer, taller
+  // fringe, so open water and bare rock always have something near to measure them by.
+  const frames = new Map();
+  const fkey = (a, b) => a * 4096 + b;
+  // the ring course stays open over the water
+  const onCourse = (x, z) => RING_PATH.some(([bx, bz], i) => {
+    if (!i) return false;
+    const [ax, az] = RING_PATH[i - 1], dx = bx - ax, dz = bz - az;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+    return (x - ax - dx * t) ** 2 + (z - az - dz * t) ** 2 < 44 * 44;
+  });
+  const framedAt = (x, z, h) => {
+    let f = 0;
+    const list = frames.get(fkey(Math.floor(x / 200), Math.floor(z / 200)));
+    if (list) for (const s of list) {
+      const d = Math.hypot(x - s.x, z - s.z);
+      if (d > s.r0 && d < s.r1) f = Math.max(f, Math.min(1, (s.r1 - d) / (s.r1 - s.r0) * 1.8));
+    }
+    if (cliffSide(x, z) < 0) {
+      const r = riverDist(x, z);
+      if (r > 3 && r < 150) f = Math.max(f, Math.min(1, (150 - r) / 70));
+      else if (r <= 3 && h > WORLD.waterY + 1.4 && !onCourse(x, z)) f = Math.max(f, 0.7);     // islets carry trees
+    }
+    // ground that falls away close by is a lip
+    if (f < 0.8 && h - Math.min(heightAt(x + 55, z), heightAt(x - 55, z), heightAt(x, z + 55), heightAt(x, z - 55)) > 32) f = 0.8;
+    return f > 0 ? f * (1 - clearingAt(x, z)) : 0;
   };
 
   let quality = QUAL.high;
@@ -294,11 +323,11 @@ export function buildForest(scene, titans) {
       const h = heightAt(x, z);
       if (h < WORLD.waterY + 1.4 || h > 420) continue;
       const b = biomeAt(x, z);
-      const open = openAt(x, z);
-      const cover = groveAt(x, z) * (1 - open) * BIOMES[b].forest;
-      // under the high canopy the forest is shorter and more open
+      const edge = BIOMES[b].forest > 0 ? framedAt(x, z, h) : 0;
+      const cover = Math.max(groveAt(x, z), edge * 0.95) * BIOMES[b].forest;
+      // under the high canopy the forest is a little shorter
       const under = b === 0 && cliffSide(x, z) < 0;
-      if (hsh(i, j, 3) > cover * (under ? 0.66 : 1.08) * quality.d) continue;
+      if (hsh(i, j, 3) > cover * (under ? 0.76 : 1.15) * (1 + 0.2 * edge) * quality.d) continue;
       if (slopeAt(x, z) > 1.15 || blocked(x, z) || nearWall(x, z)) continue;
       const u = hsh(i, j, 4);
       const kind = b === 7 ? (u < 0.45 ? 0 : u < 0.8 ? 3 : 2) : b === 6 ? (u < 0.4 ? 3 : u < 0.7 ? 2 : u < 0.9 ? 0 : 1) : b === 3 ? (u < 0.5 ? 1 : 0) : (u < 0.46 ? 0 : u < 0.66 ? 1 : u < 0.84 ? 2 : 3);
@@ -308,13 +337,13 @@ export function buildForest(scene, titans) {
       else if (tall > 0.94) sc *= 1.6;
       // mostly small growth with a few that stand up, so the landmarks tower over it
       const small = under ? 0.38 + Math.pow(u5, 1.4) * 0.47 : (0.46 + Math.pow(u5, 1.5) * 0.56) * (tall > 0.95 ? 1.55 : 1);
-      sc = lerp(sc, small, F) * lerp(0.92, 0.66, open);      // the few in open ground stay low
+      sc = lerp(sc, small, F) * (1 + 0.32 * edge);
       const p = PAL[b];
       const c = hsh(i, j, 7) < (b === 0 || b === 6 ? 0.075 : 0.03) ? ACCENT[(hsh(i, j, 8) * ACCENT.length) | 0] : p[(hsh(i, j, 8) * p.length) | 0];
       const v = 0.82 + hsh(i, j, 9) * 0.34, rot = hsh(i, j, 10) * TAU;
       if (lod === 2) push(far, x, h - 1, z, rot, sc * 1.55 * (1 + 0.18 * F), sc * 1.05, c, v);
       else push(trees[kind], x, h - 0.8, z, rot, sc * broad, sc * (0.88 + hsh(i, j, 11) * 0.3), c, v);
-      if (lod === 0 && hsh(i, j, 12) < 0.55) {
+      if (lod === 0 && hsh(i, j, 12) < 0.55 + 0.35 * edge) {
         const a = hsh(i, j, 13) * TAU, r = (3 + hsh(i, j, 14) * 8) * sc * broad;
         push(hang, x + Math.cos(a) * r, h + (21 + hsh(i, j, 15) * 7) * sc, z + Math.sin(a) * r, a, 1, (0.6 + hsh(i, j, 16) * 1.1) * lerp(1, Math.min(1, sc / 0.85), F), c, v * 0.85);
       }
@@ -350,7 +379,8 @@ export function buildForest(scene, titans) {
         continue;
       }
       if (h < WORLD.waterY + 2.6 && !(b === 4 || b === 5)) {
-        if (u > 0.86 && u < 0.9 && h > WORLD.waterY + 0.3) push(L.palm, x, h - 0.2, z, rot, 0.6 + r2 * 0.7, 0.6 + r3 * 0.8, PAL[6][(r3 * 4) | 0]);
+        if (u > 0.62 && u < 0.76 && h > WORLD.waterY + 0.3 && cliffSide(x, z) < 0) push(L.broad, x, h - 0.3, z, rot, 0.7 + r2, 0.7 + r2, p[(r3 * p.length) | 0], v);
+        else if (u > 0.76 && u < 0.9 && h > WORLD.waterY + 0.3) push(L.palm, x, h - 0.2, z, rot, 0.6 + r2 * 0.7, 0.6 + r3 * 0.8, PAL[6][(r3 * 4) | 0]);
         else if (u > 0.9 && u < 0.92) push(L.log, x, Math.max(h, WORLD.waterY - 0.2), z, rot, 0.6 + r2, 0.8 + r3 * 0.5, c);
         else if (u > 0.92) push(L.redgrass, x, Math.max(h, WORLD.waterY - 0.2), z, rot, 0.7 + r2, 0.8 + r3, p[0], v);
       }
@@ -362,8 +392,8 @@ export function buildForest(scene, titans) {
         else if (u < 0.09) push(L.rock, x, h + 0.3, z, rot, 1 + r2 * 3, 0.7 + r3 * 2, c);
         continue;
       }
-      const cover = groveAt(x, z) * BIOMES[b].forest;
       const dry = b === 4 || b === 5;
+      const cover = Math.max(groveAt(x, z), dry ? 0 : framedAt(x, z, h) * 0.9) * BIOMES[b].forest;
       if (dry) { if (u < 0.12) push(L.rock, x, h + 0.4, z, rot, 1 + r2 * 5, 0.8 + r3 * 3, c); else if (u < 0.3) push(L.grass, x, h, z, rot, 0.8 + r2, 0.8 + r3, c, v); continue; }
       if (cover > 0.25) {
         if (u < 0.2) push(L.broad, x, h - 0.3, z, rot, lerp(0.6 + r2 * 1.1, 0.5 + r2 * 0.75, F), lerp(0.6 + r2 * 1.1, 0.5 + r2 * 0.75, F), c, v);
@@ -468,6 +498,13 @@ export function buildForest(scene, titans) {
     group,
     // keep trunks out of the rock pillars
     avoid(list) { for (const p of list) stamp(p.x, p.z, p.R * 1.15 + 3); },
+    // rings of closer growth: from r0 out to r1 around each spot (set before growing)
+    frame(list) {
+      for (const s of list) for (let a = Math.floor((s.x - s.r1) / 200); a <= Math.floor((s.x + s.r1) / 200); a++) for (let b = Math.floor((s.z - s.r1) / 200); b <= Math.floor((s.z + s.r1) / 200); b++) {
+        if (!frames.has(fkey(a, b))) frames.set(fkey(a, b), []);
+        frames.get(fkey(a, b)).push(s);
+      }
+    },
     update(pos) {
       frame++;
       px = pos.x; pz = pos.z;

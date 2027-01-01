@@ -180,8 +180,7 @@ export function buildCliffs(scene) {
       // what grows on it
       for (let i = 0; i < n; i++) {
         const c = cols[i], h = c.top - c.foot;
-        // the faces run longer now: about the same growth, with bare stone between
-        if (h < 22 || c.fall || hash(Math.round(c.x / 70), Math.round(c.z / 70)) > 1 / S) continue;
+        if (h < 22 || c.fall) continue;
         const u = rng();
         if (i % 2 === 0 && u < 0.85) put(rng() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * 16, c.top + 1, c.z + c.nz * 16, randRange(rng, 0.9, 1.8) * shrink(0.65), randRange(rng, 1.4, Math.min(5, h / 26)) * shrink(0.85), Math.PI / 2 - Math.atan2(c.nx, c.nz));
         if (i % 3 === 0) put('garden', c.x - c.nx * 2, c.top - 3, c.z - c.nz * 2, randRange(rng, 1.0, 2.2) * shrink(0.6));
@@ -192,12 +191,12 @@ export function buildCliffs(scene) {
           if (rng() < 0.5) put('curtain', c.x + c.nx * 22, y + 3, c.z + c.nz * 22, randRange(rng, 0.8, 1.4) * shrink(0.65), randRange(rng, 1, 2.4) * shrink(0.75), Math.PI / 2 - Math.atan2(c.nx, c.nz));
         }
         // small growth between: a ragged fringe along the lip and tufts on the ledges
-        if (more() < 0.32 * K) scrub('garden', c.x + c.nx * randRange(more, -2, 9), c.top - randRange(more, 1, 8), c.z + c.nz * randRange(more, -2, 9), randRange(more, 0.4, 0.9));
+        if (more() < 0.55 * K) scrub('garden', c.x + c.nx * randRange(more, -2, 9), c.top - randRange(more, 1, 8), c.z + c.nz * randRange(more, -2, 9), randRange(more, 0.4, 0.9));
         if (i % 8 === 3 && more() < K) { const back = randRange(more, 8, 30); extra('tree', c.x - c.nx * back, c.top - 2, c.z - c.nz * back, randRange(more, 0.3, 0.6)); }
         // thin vines and tufts all over the face, seated where the stone stands out
         const proud = (t) => fbm(noise, c.x * 0.021 + 40, c.z * 0.021, 2) * 20 + t * t * t * 24 + 8;
         const out = Math.PI / 2 - Math.atan2(c.nx, c.nz);
-        if (more() < 0.45 * K) { const s = randRange(more, 0.4, 0.8), d = proud(0) + randRange(more, 4, 9); scrub(more() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * d, c.top + 1, c.z + c.nz * d, s, s * randRange(more, 1.5, Math.max(2, h / 24)), out); }
+        if (more() < 0.62 * K) { const s = randRange(more, 0.4, 0.8), d = proud(0) + randRange(more, 4, 9); scrub(more() < 0.5 ? 'curtain' : 'curtain2', c.x + c.nx * d, c.top + 1, c.z + c.nz * d, s, s * randRange(more, 1.5, Math.max(2, h / 24)), out); }
         for (let k = Math.floor(more() + K * h / 150); k > 0; k--) {
           const t = randRange(more, 0.12, 0.85), y = lerp(c.top, c.foot, t), d = proud(t), s = randRange(more, 0.4, 0.9), side = (more() - 0.5) * STEP;
           const x = c.x + c.nx * d - c.nz * side, z = c.z + c.nz * d + c.nx * side;

@@ -253,8 +253,8 @@ function layout(rng) {
       add(x, z, R, y, v); made++;
     }
   };
-  scatter(48, 40, 110);
-  scatter(80, 11, 40);
+  scatter(62, 40, 110);
+  scatter(104, 11, 40);
   return list;
 }
 
