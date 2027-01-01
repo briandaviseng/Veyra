@@ -97,7 +97,7 @@ export const PLAN = { sites: PLAN_SITES, spawn: PLAN_SPAWN };
 
 // Titans and spirit seeds are placed once; everything else streams in around the rider.
 export const FLORA = {
-  giants: 520,
+  giants: 880,
   seeds: 200
 };
 
