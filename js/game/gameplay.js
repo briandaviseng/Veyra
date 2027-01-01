@@ -182,8 +182,10 @@ export class Gameplay {
         }
       } else {
         // its own scratch vector: the camera passes V1 in as pos
+        const min = c.r + (isCamera ? 2 : 5);
+        if (Math.abs(pos.x - c.pos.x) > min || Math.abs(pos.z - c.pos.z) > min) continue;
         SPH.copy(pos).sub(c.pos);
-        const d = SPH.length(), min = c.r + (isCamera ? 2 : 5);
+        const d = SPH.length();
         if (d < min && d > 0.01) pos.copy(c.pos).addScaledVector(SPH.divideScalar(d), min);
       }
     }
