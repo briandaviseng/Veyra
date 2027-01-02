@@ -5,7 +5,7 @@
 export const STRETCH = 1.3;
 export const WORLD = {
   size: 16800 * STRETCH, half: 8400 * STRETCH, waterY: 5.5,
-  bounds: 7900 * STRETCH, ceiling: 1650,
+  bounds: 7900 * STRETCH, ceiling: 2100,
   dayLength: 1200,
   seed: 1337,
   fieldSeg: 768,
@@ -55,20 +55,16 @@ export const BIOME_SEEDS = SEEDS.map(([x, z, b]) => [x * K, z * K, b]);
 
 const CHAINS = [
   [
-    { x: -1200, z: 2600, y: 420, r: 200 },
-    { x: -500,  z: 2950, y: 500, r: 140 },
-    { x: 250,   z: 3150, y: 392, r: 120 },
-    { x: 950,   z: 2900, y: 462, r: 180 },
-    { x: 1600,  z: 2500, y: 410, r: 130 }
+    { x: -1200, z: 2600, y: 760, r: 210 },
+    { x: -500,  z: 2950, y: 880, r: 260 },
+    { x: 250,   z: 3150, y: 580, r: 160 }
   ],
   [
-    { x: 2400, z: -600, y: 380, r: 160 },
-    { x: 2800, z: 0,    y: 470, r: 200 },
-    { x: 2600, z: 700,  y: 400, r: 130 },
-    { x: 2100, z: 1300, y: 452, r: 150 }
+    { x: 2800, z: 0,    y: 860, r: 260 },
+    { x: 2600, z: 700,  y: 620, r: 170 }
   ]
 ];
-export const ISLAND_CHAINS = CHAINS.map(c => c.map(i => ({ x: i.x * K * STRETCH, z: i.z * K * STRETCH, y: i.y, r: i.r * 1.25 })));
+export const ISLAND_CHAINS = CHAINS.map(c => c.map(i => ({ x: i.x * K * STRETCH, z: i.z * K * STRETCH, y: i.y + 260, r: i.r * 1.3 })));
 export const ISLANDS = ISLAND_CHAINS.flat();
 
 const PLAN_SITES = {
