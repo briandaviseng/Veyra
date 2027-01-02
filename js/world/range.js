@@ -4,6 +4,7 @@
 import * as THREE from 'three';
 import { WORLD, STRETCH, ISLANDS } from '../config.js';
 import { heightAt } from './terrain.js';
+import { GREAT_TREES } from './plateau.js';
 import { mapPoint } from './kinglor.js';
 import { foliageMaterial } from './foliage.js';
 import { grainTexture } from './rock.js';
@@ -122,6 +123,7 @@ function massMaterial() {
           float green = smoothstep(0.5, 0.8, n.y + (mid.b - 0.5) * 0.9);
           green = max(green, smoothstep(0.72, 0.86, big.b + (fine.b - 0.5) * 0.45) * 0.85);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.035, 0.115, 0.022) * (0.4 + 1.6 * fine.g), green);
+          diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(-0.75, 0.35, n.y));
           massBump = big.r * 6.0 + mid.r * 2.4 + fine.r * 0.5;
         }`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -131,14 +133,14 @@ function massMaterial() {
           float det = dot(sx, r1);
           normal = normalize(abs(det) * normal - sign(det) * (dFdx(massBump) * r1 + dFdy(massBump) * r2));
         }`)
-      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.15, 0.17, 0.21);');
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += diffuseColor.rgb * vec3(0.08, 0.095, 0.13);');
   };
   mat.customProgramCacheKey = () => 'mass';
   return mat;
 }
 
 // ---------- the true shape, for flying round and standing on ----------
-const SEC = 24, SLICE = 72, GRID = 40;
+const SEC = 24, SLICE = 72, GRID = 56;      // finer: these are large enough to land on in detail
 function survey(geo, H) {
   const P = geo.attributes.position, N = geo.attributes.normal, idx = geo.index.array;
   const Y0 = -0.45, Y1 = H * 1.2;
@@ -217,14 +219,14 @@ function topOf(s, lx, lz) {
 // ---------- layout ----------
 // [map x, map y, half-width, height of the underside, shape]
 const GREAT = [
-  [478, 690, 430, 540, 0], [405, 762, 320, 640, 1], [568, 735, 300, 470, 2],
-  [432, 636, 240, 660, 2], [528, 786, 185, 860, 0], [368, 694, 230, 500, 3], [528, 650, 195, 960, 1],
-  [458, 800, 170, 430, 2], [592, 684, 170, 690, 0], [328, 762, 150, 400, 1], [412, 592, 165, 560, 3],
-  [498, 604, 140, 780, 0], [612, 786, 130, 520, 2], [346, 618, 120, 900, 1], [470, 728, 115, 270, 0],
-  // a few stragglers leading in from the take-off and the lakes
-  [640, 672, 100, 470, 0], [662, 632, 62, 620, 2], [604, 612, 85, 330, 3]
+  [478, 690, 600, 800, 0], [405, 762, 390, 930, 1], [568, 735, 430, 720, 2],
+  [432, 636, 320, 1060, 2], [528, 786, 250, 1250, 0], [368, 694, 320, 840, 3], [528, 650, 250, 1320, 1],
+  [592, 684, 220, 960, 0], [412, 592, 240, 900, 3], [498, 604, 190, 1180, 0],
+  [346, 618, 170, 1340, 1], [612, 786, 180, 820, 2],
+  // stragglers leading in from the take-off and the lakes
+  [640, 672, 150, 780, 0], [604, 612, 130, 680, 3]
 ];
-const CEIL = 1550;            // nothing's crown rises past this
+const CEIL = 2100;            // nothing's crown rises past this
 
 // Where each floating mountain hangs: the same run of numbers every time.
 function layout(rng) {
@@ -233,13 +235,16 @@ function layout(rng) {
   const add = (x, z, R, y, v) => {
     const S = SHAPES[v];
     const ground = Math.max(heightAt(x, z), WORLD.waterY);
-    const floor = ground + 150 + R * 0.25;
+    let floor = ground + 150 + R * 0.25;
+    // clear of the great hometrees' crowns
+    for (const t of GREAT_TREES) if (Math.hypot(t.x - x, t.z - z) < R * 1.15 + t.H * 0.45) floor = Math.max(floor, heightAt(t.x, t.z) + t.H + 70);
     const base = Math.max(floor, Math.min(y, CEIL - S.H * R));
     const m = { x, z, y: base, R, v, rot: rng() * TAU, h: S.H * R };
     list.push(m);
     return m;
   };
-  const clear = (x, z, R, y, H) => !list.some(o => Math.hypot(o.x - x, o.z - z) < (o.R + R) * 1.15 && y < o.y + o.h + 30 && y + H > o.y - 30);
+  // open sky around every one of them
+  const clear = (x, z, R, y, H) => !list.some(o => Math.hypot(o.x - x, o.z - z) < (o.R + R) * 1.5 && y < o.y + o.h + 140 && y + H > o.y - 140);
   for (const [ix, iy, R, y, v] of GREAT) { const [x, z] = mapPoint(ix, iy); add(x, z, R, y, v); }
   const [cx, cz] = mapPoint(475, 705);        // Shadow Wood
   const scatter = (want, r0, r1) => {
@@ -247,14 +252,13 @@ function layout(rng) {
       const a = rng() * TAU, q = Math.pow(rng(), 0.8);
       const x = cx + Math.cos(a) * q * 3100 * STRETCH, z = cz + Math.sin(a) * q * 2400 * STRETCH;
       const R = lerp(r0, r1, rng() * rng()), v = rng() * 4 | 0;
-      // a few hang just over the treetops; most ride far above them
-      const h = rng(), y = h < 0.13 ? randRange(rng, 230, 340) : h < 0.72 ? randRange(rng, 430, 740) : randRange(rng, 740, 1150);
+      // a few ride lower; most hang far above the forest
+      const h = rng(), y = h < 0.14 ? randRange(rng, 560, 720) : h < 0.68 ? randRange(rng, 760, 1100) : randRange(rng, 1100, 1550);
       if (!clear(x, z, R, y, SHAPES[v].H * R)) continue;
       add(x, z, R, y, v); made++;
     }
   };
-  scatter(62, 40, 110);
-  scatter(104, 11, 40);
+  scatter(20, 85, 175);
   return list;
 }
 
@@ -276,7 +280,7 @@ export function buildRange(scene) {
 
   // ---------- stone, instanced per shape and level of detail ----------
   const mat = massMaterial();
-  const LOD = [[72, 60], [42, 34], [22, 18]];
+  const LOD = [[84, 70], [46, 38], [22, 18]];
   const geos = SHAPES.map(S => LOD.map(([c, r]) => massGeo(S, c, r)));
   const shapes = geos.map((g, v) => survey(g[0], SHAPES[v].H));
   const dummy = new THREE.Object3D();
@@ -303,25 +307,6 @@ export function buildRange(scene) {
     meshes.forEach((l, v) => l.forEach((mesh, lod) => { mesh.count = counts[v][lod]; mesh.instanceMatrix.needsUpdate = true; }));
   };
 
-  // ---------- broken rock drifting in their wake ----------
-  const pebble = massGeo({ H: 1.3, seed: 77, p: [[0, .1], [.3, .8], [.65, 1], [1, .5]] }, 9, 6);
-  const drift = [];
-  for (const m of list) {
-    if (m.R < 45) continue;
-    const n = Math.round(m.R / 9);
-    for (let i = 0; i < n; i++) {
-      const a = rng() * TAU, r = m.R * randRange(rng, 0.95, 1.8);
-      drift.push({ x: m.x + Math.cos(a) * r, z: m.z + Math.sin(a) * r, y: m.y + randRange(rng, -0.5 * m.R, m.h * 0.75), s: 2.5 + rng() * rng() * m.R * 0.085, rot: rng() * TAU });
-    }
-  }
-  const rocks = new THREE.InstancedMesh(pebble, mat, drift.length);
-  drift.forEach((r, i) => {
-    dummy.position.set(r.x, r.y, r.z); dummy.rotation.set(randRange(rng, -0.4, 0.4), r.rot, randRange(rng, -0.4, 0.4)); dummy.scale.setScalar(r.s); dummy.updateMatrix();
-    rocks.setMatrixAt(i, dummy.matrix);
-  });
-  rocks.frustumCulled = false;
-  group.add(rocks);
-
   // ---------- growth, batched by district ----------
   const CELLSIZE = 1500;
   const cells = new Map();
@@ -341,7 +326,7 @@ export function buildRange(scene) {
   const pick = (a) => a[rng() * a.length | 0];
   for (const m of list) {
     const s = shapes[m.v], c = cellOf(m), small = Math.min(1, m.R / 55);
-    const trees = Math.round(clamp(m.R / 5.5, 1, 52)), gardens = Math.round(clamp(m.R / 2.6, 4, 110)), vines = Math.round(clamp(m.R / 3, 5, 100));
+    const trees = Math.round(clamp(m.R / 3.6, 8, 150)), gardens = Math.round(clamp(m.R / 1.9, 20, 280)), vines = Math.round(clamp(m.R / 2, 20, 240));
     for (let i = 0; i < trees; i++) {
       const spot = rng() < 0.72 || !s.ledge.length ? pick(s.crown) : pick(s.ledge);
       const k = randRange(rng, 0.6, 1.7) * Math.max(0.3, small) * (m.R > 120 ? 1.35 : 1);
@@ -359,10 +344,10 @@ export function buildRange(scene) {
       c.curtain.push({ ...at(m, spot, 1.03), sx: w, sy: w * randRange(rng, 1, 2.8), yaw: face, c: tint() });
     }
     // simple green masses that stand in for all of that from far off
-    const clumps = Math.round(clamp(m.R / 7, 2, 40));
+    const clumps = Math.round(clamp(m.R / 5, 10, 100));
     for (let i = 0; i < clumps; i++) {
       const spot = rng() < 0.7 || !s.ledge.length ? pick(s.crown) : pick(s.ledge);
-      const k = m.R * randRange(rng, 0.07, 0.15);
+      const k = m.R * randRange(rng, 0.055, 0.12);
       const p = at(m, spot, 0.95);
       c.clump.push({ x: p.x, y: p.y + k * 0.35, z: p.z, sx: k, sy: k * 0.7, yaw: rng() * TAU, c: tint() });
     }
@@ -419,9 +404,9 @@ export function buildRange(scene) {
     }
   }
   let links = 0;
-  for (let i = 0; i < list.length && links < 14; i++) for (let j = i + 1; j < list.length && links < 14; j++) {
+  for (let i = 0; i < list.length && links < 8; i++) for (let j = i + 1; j < list.length && links < 8; j++) {
     const A = list[i], B = list[j], d = Math.hypot(A.x - B.x, A.z - B.z);
-    if (A.R < 85 || B.R < 30 || d > 800 || d < A.R + B.R + 60) continue;
+    if (A.R < 85 || B.R < 85 || d > 1900 || d < A.R + B.R + 60) continue;
     const toward = (m, o) => new THREE.Vector3(m.x + (o.x - m.x) / d * m.R * 0.55, m.y + m.h * 0.55, m.z + (o.z - m.z) / d * m.R * 0.55);
     tube(toward(A, B), toward(B, A), d * 0.22, 2.2);
     links++;
@@ -457,11 +442,11 @@ export function buildRange(scene) {
         #include <fog_fragment>
       }`
   });
-  list.slice(0, GREAT.length).filter((m, i) => m.R >= 110 && i % 2 === 0).forEach((m) => {
+  list.slice(0, GREAT.length).filter((m, i) => m.R >= 130 && i % 3 !== 2).forEach((m) => {
     const lip = pick(shapes[m.v].under.filter(p => p[1] > SHAPES[m.v].H * 0.86));
     if (!lip) return;
     const p = at(m, lip, 1.06), foot = Math.max(heightAt(p.x, p.z), WORLD.waterY);
-    const w = m.R * 0.07, h = p.y - foot - 20;
+    const w = m.R * 0.065, h = p.y - foot - 20;
     for (const turn of [0, Math.PI / 2]) {
       const g = new THREE.PlaneGeometry(w * 2, h, 1, 1);
       g.computeBoundingSphere();

@@ -241,7 +241,7 @@ export function buildForest(scene, titans) {
       block.get(k).push([x, z, r * r]);
     }
   };
-  for (const t of titans) stamp(t.x, t.z, (t.hero ? 30 : 15) * t.sc);
+  for (const t of titans) stamp(t.x, t.z, (t.hero ? 20 : 15) * t.sc);
   for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 2.9);
   for (const t of SITES.trees) stamp(t.x, t.z, 55);
   for (const t of SITES.bases) stamp(t.x, t.z, 115 * STRETCH);     // the scorched ground grew too

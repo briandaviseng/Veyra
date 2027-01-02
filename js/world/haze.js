@@ -15,7 +15,8 @@ shadeMap.needsUpdate = true;
 
 // R, G: shadows cast by the floating mountains (cover, height of their undersides).
 // B: where ground mist gathers (rivers, lakes, valley floors, waterfall bases).
-const ISLE = 512, TALL = 1400;
+// A: how deep in a gorge the ground lies.
+const ISLE = 512, TALL = 2000;
 const isleData = new Uint8Array(ISLE * ISLE * 4);
 const isleMap = new THREE.DataTexture(isleData, ISLE, ISLE, THREE.RGBAFormat);
 isleMap.minFilter = isleMap.magFilter = THREE.LinearFilter;
@@ -93,20 +94,20 @@ export const AIR_GLSL = `
   uniform vec3 uAirFar;
   // Aerial perspective by distance band: the near and middle ground stay crisp,
   // then each step farther out drops toward one cool value.
-  float airEven(float density, float d){ float x = density * max(d - 420.0, 0.0); return 1.0 - exp(-x * x); }
-  float airBand(float d){ return smoothstep(1500.0, 2600.0, d) * 0.15 + smoothstep(3800.0, 5600.0, d) * 0.14; }
+  float airEven(float density, float d){ float x = density * max(d - 750.0, 0.0); return 1.0 - exp(-x * x); }
+  float airBand(float d){ return smoothstep(1600.0, 3000.0, d) * 0.22 + smoothstep(3400.0, 6500.0, d) * 0.22; }
   // Ground mist: thickest low over water, fall pools and gorges, gone on high ground and floating rock.
   float airMist(vec3 w, float dist){
     float rise = max(w.y - ${(WORLD.waterY + 4).toFixed(1)}, 0.0) / max(uFogMist.x, 1.0);
     if (rise > 6.2) return 0.0;
     float pool = texture2D(uIsleMap, (w.xz + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).b;
     // over water and in gorges it stands a little taller, on dry ground it lies flatter
-    float low = exp(-rise * (1.25 + uAirDepth.z * mix(0.8, -0.1, pool)));
+    float low = exp(-rise * (2.25 + uAirDepth.z * mix(0.6, -0.3, pool)));
     float wisp = texture2D(uCloudMap, w.xz / 900.0 + uAirT.x * vec2(0.0021, 0.0009)).g;
     float reach = 1.0 - exp(-max(dist - 130.0, 0.0) * 0.0021);
     // a shallow layer: thick seen along it, easy to see through from above
     float steep = smoothstep(0.07, 0.45, (cameraPosition.y - w.y) / max(dist, 1.0));
-    return clamp(low * reach * mix(0.28 - 0.18 * uAirDepth.z, 0.85, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.8) * (1.0 - 0.55 * steep);
+    return clamp(low * reach * mix(0.28 - 0.18 * uAirDepth.z, 0.95, pool) * (0.4 + 1.2 * wisp) * uFogMist.y, 0.0, 0.82) * (1.0 - 0.76 * steep);
   }
   float airShade(vec3 w){
     if (uAirSun.w <= 0.001) return 0.0;
@@ -126,11 +127,13 @@ export const AIR_GLSL = `
     // clouds drifting over everything
     vec2 cp = w.xz + slant * max(900.0 - w.y, 0.0) + vec2(uAirT.x * 7.0, uAirT.x * 2.5);
     float cloud = smoothstep(0.53, 0.66, texture2D(uCloudMap, cp / 5200.0).g);
+    // the floors of the gorges sit well below the sunlit tops
+    float deep = texture2D(uIsleMap, uv).a * smoothstep(120.0, 20.0, w.y - ground);
     // under the floating mountains
-    float base = texture2D(uIsleMap, uv + slant * 420.0 / ${WORLD.size.toFixed(1)}).g * ${TALL.toFixed(1)};
+    float base = texture2D(uIsleMap, uv + slant * 800.0 / ${WORLD.size.toFixed(1)}).g * ${TALL.toFixed(1)};
     vec2 ip = w.xz + slant * max(base - w.y, 0.0);
     float isle = texture2D(uIsleMap, (ip + ${WORLD.half.toFixed(1)}) / ${WORLD.size.toFixed(1)}).r * smoothstep(10.0, -30.0, w.y - base);
-    return max(max(max(high * 0.85, low * 0.8), cloud * 0.7), isle * 0.72) * uAirSun.w;
+    return max(max(max(max(high * 0.92, low * 0.85), cloud * 0.7), isle * 0.78), deep * 0.62) * uAirSun.w;
   }`;
 
 THREE.ShaderChunk.fog_pars_vertex = `
@@ -166,9 +169,11 @@ THREE.ShaderChunk.fog_fragment = `
     gl_FragColor.rgb *= mix( vec3( 1.0 ), dark, airShade( vFogWorld ) );
   }
   #ifdef FOG_EXP2
-    // high ground keeps its shape: the even haze thins with altitude
-    float thick = fogDensity * ( 1.0 - 0.4 * uAirDepth.x * smoothstep( 80.0, 600.0, vFogWorld.y ) );
-    float fogFactor = airEven( thick, vFogDepth );
+    // high ground close by keeps its shape; far off it softens like everything else
+    float thick = fogDensity * ( 1.0 - 0.4 * uAirDepth.x * smoothstep( 80.0, 600.0, vFogWorld.y ) * ( 1.0 - smoothstep( 1200.0, 3600.0, vFogDepth ) ) );
+    thick *= 1.0 - 0.22 * smoothstep( 250.0, 1100.0, cameraPosition.y );   // thinner air up high
+    // never quite total, so the farthest ranges stay as faint shapes miles out
+    float fogFactor = airEven( thick, vFogDepth ) * 0.93;
     fogFactor += airMist( vFogWorld, vFogDepth ) * ( 1.0 - fogFactor );
   #else
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
@@ -252,7 +257,8 @@ function paintMist(wet, ground) {
     // low ground walled in by higher ground holds mist even where it is dry
     const g = ground[j * ISLE + i];
     const gorge = smooth(14, 60, around[j * ISLE + i] - g) * smooth(190, 90, g);
-    v = Math.max(v, gorge * 0.85 * PASS4_TUNE.depth.valley);
+    v = Math.max(v, gorge * 0.95 * PASS4_TUNE.depth.valley);
+    isleData[(j * ISLE + i) * 4 + 3] = gorge * 255 * PASS4_TUNE.depth.valley;
     const x = -WORLD.half + (i + 0.5) * cell, z = -WORLD.half + (j + 0.5) * cell;
     for (const [fx, fz, r] of feet) {
       const d = Math.hypot(x - fx, z - fz);

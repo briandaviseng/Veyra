@@ -44,10 +44,14 @@ export async function buildWorld(scene, renderer, onProgress) {
   flora.forest.avoid(crags.pillars);
   // arch feet and the basins under the falls get their own ring of growth
   flora.forest.frame(crags.arches.flatMap(a => [-1, 1].map(e => ({ x: a.x + a.dx * e, z: a.z + a.dz * e, r0: a.thick * 2.2, r1: a.thick * 2.2 + (a.great ? 190 : 80) })))
-    .concat(falls().concat(CASCADES).map(f => ({ x: f.pool.x, z: f.pool.z, r0: f.pool.r, r1: f.pool.r + 170 }))));
+    .concat(falls().concat(CASCADES).map(f => ({ x: f.pool.x, z: f.pool.z, r0: f.pool.r, r1: f.pool.r + 170 })))
+    // and thick growth packed round every colossus, to measure it against
+    .concat(flora.titanPts.filter(t => t.hero).map(t => ({ x: t.x, z: t.z, r0: 20 * t.sc + 10, r1: 20 * t.sc + 270 }))));
   const canopy = buildCanopy(scene, { titans: flora.titanPts, pillars: crags.pillars, seeds: flora.seeds.list, skyFloor });
   flora.forest.avoid(canopy.heroes.map(t => ({ x: t.x, z: t.z, R: 55 })));
-  paintShade(canopy.discs().concat(hometrees.discs), (b) => BIOMES[b].forest);
+  // the colossi throw shade too
+  const titanDiscs = flora.titanPts.filter(t => t.hero).map(t => ({ x: t.x, z: t.z, r: 66 * t.sc, h: t.h + 150 * t.sy }));
+  paintShade(canopy.discs().concat(hometrees.discs, titanDiscs), (b) => BIOMES[b].forest);
   onProgress(0.73, 'Lifting the Boundless Range…'); await yieldFrame();
   const range = buildRange(scene);
   paintIsles(range.list);

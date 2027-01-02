@@ -50,7 +50,6 @@ export async function buildIslands(scene, yieldFrame) {
         #include <fog_fragment>
       }`
   });
-  const linkRocks = [];
   const roots = [];
 
   const barkMat = new THREE.MeshStandardMaterial({ map: TEX.bark, roughness: 0.95 });
@@ -181,17 +180,6 @@ export async function buildIslands(scene, yieldFrame) {
 
     for (let ii = 0; ii < chain.length - 1; ii++) {
       const A = chain[ii], B = chain[ii + 1];
-      const n = 10;
-      for (let i = 1; i <= n; i++) {
-        const t = i / (n + 1);
-        const sag = Math.sin(t * Math.PI) * 46;
-        linkRocks.push({
-          x: A.x + (B.x - A.x) * t + randRange(rng, -26, 26),
-          y: A.y + (B.y - A.y) * t - sag + randRange(rng, -18, 18),
-          z: A.z + (B.z - A.z) * t + randRange(rng, -26, 26),
-          s: randRange(rng, 5, 20), rot: rng() * TAU, ph: rng() * TAU
-        });
-      }
       const a = new THREE.Vector3(A.x, A.y + A.r * 0.26, A.z);
       const b = new THREE.Vector3(B.x, B.y + B.r * 0.26, B.z);
       const mid = a.clone().lerp(b, 0.5); mid.y -= a.distanceTo(b) * 0.16;
@@ -209,10 +197,6 @@ export async function buildIslands(scene, yieldFrame) {
     }
   }
 
-  const rockGeo = new THREE.IcosahedronGeometry(1, 0);
-  const rocks = new THREE.InstancedMesh(rockGeo, rockMat, Math.max(1, linkRocks.length));
-  rocks.frustumCulled = false; rocks.castShadow = true;
-  group.add(rocks);
   const rootGeo = new THREE.CylinderGeometry(0.25, 1.1, 1, 4); rootGeo.translate(0, -0.5, 0);
   const rootMesh = new THREE.InstancedMesh(rootGeo, barkMat, Math.max(1, roots.length));
   rootMesh.frustumCulled = false;
@@ -242,14 +226,6 @@ export async function buildIslands(scene, yieldFrame) {
         isl.col.y = isl.g.position.y;
         isl.col.top = isl.col.y + isl.r * 0.30;
       }
-      linkRocks.forEach((r, i) => {
-        dummy.position.set(r.x, r.y + Math.sin(t * 0.18 + r.ph) * 4, r.z);
-        dummy.rotation.set(r.rot, t * 0.05 + r.ph, r.rot * 0.5);
-        dummy.scale.setScalar(r.s);
-        dummy.updateMatrix();
-        rocks.setMatrixAt(i, dummy.matrix);
-      });
-      rocks.instanceMatrix.needsUpdate = true;
     }
   };
 }

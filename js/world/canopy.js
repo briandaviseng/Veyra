@@ -9,7 +9,7 @@ import { nearWall, inFall, GREAT_TREES } from './plateau.js';
 import { Geo, CELL, crown, strand, foliageMaterial } from './foliage.js';
 import { mulberry32, clamp, lerp, TAU } from '../utils/math.js';
 
-const G_ = 100;                       // planting grid
+const G_ = 64;                        // planting grid: close, so the small crowns make one sea
 const BUCKET = 500, SUPER = 1500;
 const RANGE = { low: [240, 1100, 3600], medium: [300, 1500, 4800], high: [450, 1900, 5800], ultra: [600, 2400, 6800] };
 const BARK = [0.32, 0.27, 0.21], PALE = [0.42, 0.39, 0.33];
@@ -26,7 +26,7 @@ const SPEC = [
 function giant(kind, near) {
   const G = new Geo(), rng = mulberry32(3100 + kind * 17 + (near ? 1 : 0));
   const sides = near ? 9 : 4;
-  const leaf = near ? 1 : 0.2, big = near ? 1 : 2.25;
+  const leaf = near ? 1 : 0.16, big = near ? 1 : 2.45;      // more trees, so each far one is plainer
   const N = (v) => Math.max(4, Math.round(v * leaf));
   const trunk = (pts, radii, col = BARK) => G.tube(near ? pts : [pts[0], pts[pts.length - 1]], near ? radii : [radii[1], radii[radii.length - 1]], sides, col);
   const tips = [];          // where the crowns sit, for the second layer of growth
@@ -164,8 +164,9 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     }
   };
   // trunks keep clear of the titans and the rock
-  for (const t of titans) stamp(t.x, t.z, (t.hero ? 68 : 55) * t.sc);
-  for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 6);
+  // the forest runs right up to the foot of a colossus: that is what gives it its size
+  for (const t of titans) stamp(t.x, t.z, t.hero ? 20 * t.sc + 22 : 55 * t.sc);
+  for (const t of GREAT_TREES) stamp(t.x, t.z, t.R * 3.5);
   for (const t of SITES.trees) stamp(t.x, t.z, 150);
   for (const t of SITES.bases) stamp(t.x, t.z, 220);
   for (const p of pillars) stamp(p.x, p.z, p.R * 1.2 + 26);
@@ -194,6 +195,8 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     return seeds.some(s => Math.abs(s.pos.x - t.x) < r && Math.abs(s.pos.z - t.z) < r && s.pos.y < top && Math.hypot(s.pos.x - t.x, s.pos.z - t.z) < r);
   };
   const list = [], heroes = [];
+  // round the foot of a colossus the forest is let in closer to water and clearings
+  const colossi = titans.filter(t => t.hero);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const x = -half + (i + 0.5 + (hsh(i, j, 1) - 0.5) * 0.75) * G_;
     const z = -half + (j + 0.5 + (hsh(i, j, 2) - 0.5) * 0.75) * G_;
@@ -201,27 +204,29 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     const h = heightAt(x, z);
     if (h < WORLD.waterY + 1.5 || h > 170) continue;
     if (nearWall(x, z, 46) || inFall(x, z, 40)) continue;
-    if (riverDist(x, z) < 34 || clearingAt(x, z) > 0.02 || clearingAt(x + 45, z) > 0.3 || clearingAt(x - 45, z) > 0.3) continue;
-    if (groveAt(x, z) < 0.4 || slopeAt(x, z) > 0.7 || blocked(x, z)) continue;
+    const foot = colossi.some(t => Math.abs(x - t.x) < 340 && Math.abs(z - t.z) < 340);
+    if (riverDist(x, z) < 34 || clearingAt(x, z) > (foot ? 0.2 : 0.02) || clearingAt(x + 45, z) > 0.3 || clearingAt(x - 45, z) > 0.3) continue;
+    if (groveAt(x, z) < (foot ? 0.18 : 0.4) || slopeAt(x, z) > 0.7 || blocked(x, z)) continue;
     const u = hsh(i, j, 4);
     const kind = u < 0.45 ? 0 : u < 0.72 ? 1 : 2;
     const u5 = hsh(i, j, 5), u6 = hsh(i, j, 6);
-    // a few stand far above everything, each with sky around it
+    // a few lift a step above the sea, well short of the titans
     let hero = H > 0 && u6 > 0.972 && !nearRings(x, z, 130) && Math.hypot(x - SPAWN.x, z - SPAWN.z) > 280
-      && heroes.every(o => Math.hypot(x - o.x, z - o.z) > 540) && h + (2.05 + u5 * 0.45) * 120 < skyFloor(x, z, 90);
+      && heroes.every(o => Math.hypot(x - o.x, z - o.z) > 460) && h + (1.15 + u5 * 0.3) * 110 < skyFloor(x, z, 60);
     if (!hero && hsh(i, j, 3) > 0.91) continue;          // the roof is all but closed
-    let sc = lerp(0.8 + u5 * 0.45, 0.68 + Math.pow(u5, 1.3) * 0.38, F);
-    if (hero) sc = lerp(sc + 0.3, 2.05 + u5 * 0.45, H);
-    else if (u6 > 0.95) sc += lerp(0.3, 0.12, F);
+    let sc = lerp(0.8 + u5 * 0.45, 0.56 + Math.pow(u5, 1.3) * 0.25, F);
+    if (hero) sc = lerp(sc + 0.3, 1.15 + u5 * 0.3, H);
+    else if (u6 > 0.95) sc += lerp(0.3, 0.1, F);
     const c = hsh(i, j, 7) < 0.045 ? RARE[(hsh(i, j, 8) * RARE.length) | 0] : GREENS[(hsh(i, j, 8) * GREENS.length) | 0];
-    const t = { x, z, y: h - 1, kind, sc, sy: sc * (0.92 + hsh(i, j, 11) * 0.2), rot: hsh(i, j, 10) * TAU, c, v: 0.84 + hsh(i, j, 9) * 0.3, i, j, hero };
-    if (holdsSeed(t) || nearRings(x, z, SPEC[kind].tr * 1.55 * sc + 8)) continue;
+    const t = { x, z, y: h - 1, kind, sc, sy: sc * (hero ? 1.05 : lerp(0.92 + hsh(i, j, 11) * 0.2, 1.14 + hsh(i, j, 11) * 0.24, F)), rot: hsh(i, j, 10) * TAU, c, v: 0.84 + hsh(i, j, 9) * 0.3, i, j, hero };
+    // no crown closes over the ring path
+    if (holdsSeed(t) || nearRings(x, z, Math.max(SPEC[kind].tr * 1.55 * sc + 8, SPEC[kind].R * sc * 0.75 + 10))) continue;
     list.push(t);
     if (hero) heroes.push(t);
   }
   for (const t of list) {
     // a little room at the foot of a giant, and the forest right up to it
-    if (!t.hero && heroes.some(o => Math.abs(t.x - o.x) < 100 && Math.abs(t.z - o.z) < 100 && Math.hypot(t.x - o.x, t.z - o.z) < 100)) continue;
+    if (!t.hero && heroes.some(o => Math.abs(t.x - o.x) < 70 && Math.abs(t.z - o.z) < 70 && Math.hypot(t.x - o.x, t.z - o.z) < 70)) continue;
     trees.push(t);
     cells.set(bkey(t.i, t.j), t);
     bucket(t.x, t.z).trees.push(t);
@@ -235,7 +240,7 @@ export function buildCanopy(scene, { titans = [], pillars = [], seeds = [], skyF
     const r = riverDist(x, z), h = heightAt(x, z);
     if (nearWall(x, z, 20) || inFall(x, z, 10)) continue;
     if (r < 8 || r > 110 || h < WORLD.waterY + 0.6 || h > 90 || clearingAt(x, z) > 0.1 || blocked(x, z)) continue;
-    bucket(x, z).vines.push({ x, z, y: h - 1, sc: 0.55 + rng() * 0.75, rot: rng() * TAU, v: (rng() * 2) | 0 });
+    bucket(x, z).vines.push({ x, z, y: h - 1, sc: 0.42 + rng() * 0.55, rot: rng() * TAU, v: (rng() * 2) | 0 });
     made++;
   }
 

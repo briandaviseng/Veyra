@@ -16,7 +16,7 @@ const RAMP = 16;          // half-width of the ground's step up beneath it
 
 // The great hometrees: [map x, map y, height in metres, trunk radius]
 const plan_GREAT_TREES = [
-  [722, 622, 580, 54], [958, 655, 620, 58], [604, 728, 500, 46], [522, 702, 440, 40], [872, 748, 470, 43]
+  [722, 622, 700, 58], [958, 655, 745, 62], [604, 728, 600, 50], [522, 702, 530, 44], [872, 748, 565, 46]
 ].map(([ix, iy, H, R], i) => { const [x, z] = mapPoint(ix, iy); return { x, z, H, R, seed: 40 + i }; });
 
 // [map x, map y, rx, ry (map pixels), top (metres), tier]

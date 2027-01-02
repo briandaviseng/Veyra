@@ -226,9 +226,9 @@ export function buildSky(scene) {
       scene.fog.density = atmos.fogDensity;
       sun.color.copy(kA.sun);
       // by day a stronger key and weaker fill, so crowns, cliffs and arches model clearly
-      sun.intensity = kA.si * lerp(1.12, 1, night);
+      sun.intensity = kA.si * lerp(1.2, 1, night);
       hemi.color.copy(kA.hs); hemi.groundColor.copy(kA.hg);
-      hemi.intensity = lerp(0.89, 0.75, night);
+      hemi.intensity = lerp(0.84, 0.75, night);
       amb.intensity = lerp(0.08, 0.32, night);
       const texel = 520 / sun.shadow.mapSize.x;
       // just enough offset to stop acne at this shadow resolution

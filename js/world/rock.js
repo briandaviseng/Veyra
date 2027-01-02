@@ -132,7 +132,7 @@ export function rockify(mat, { all = false, tint = [1, 1, 1] } = {}) {
             stone *= 1.0 - side * smoothstep(0.55, 0.82, streak) * 0.32 * min(uRockA.x, 1.5);
             // pale lichen on the high exposed stone, shadow under overhangs
             stone = mix(stone, vec3(0.27, 0.26, 0.2) * (0.7 + 0.6 * fine.g), smoothstep(150.0, 330.0, high) * smoothstep(0.55, 0.78, mid.b) * 0.55);
-            stone *= 1.0 - 0.3 * smoothstep(-0.1, -0.7, rn.y) * uRockA.y;
+            stone *= 1.0 - 0.46 * smoothstep(0.0, -0.7, rn.y) * min(uRockA.y, 1.5);
             stone *= 1.18;
             damp = smoothstep(16.0, 1.0, high + (mid.b - 0.5) * 12.0);
           }
