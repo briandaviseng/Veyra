@@ -1,6 +1,6 @@
-/* VEYRA service worker v3.9.0 — the wide land filled: dense forest, framed water,
-   river islets and slender arches. Purges older caches; SWR for same-origin assets. */
-const VERSION = 'veyra-v3.9.0';
+/* VEYRA service worker v4.0.0 — true scale: a low canopy sea, colossal trees and arches,
+   fewer and far larger floating mountains. Purges older caches; SWR for same-origin assets. */
+const VERSION = 'veyra-v4.0.0';
 const SHELL = [
   './', './index.html', './css/style.css',
   './manifest.webmanifest', './icons/icon.svg',
